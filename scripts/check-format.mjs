@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SOURCE_DIRS = ['src', 'scripts', 'test'];
 const ROOT_EXTENSIONS = new Set(['.md', '.json']);
-const TEXT_EXTENSIONS = new Set(['.mjs', '.js', '.json', '.md', '.css', '.html', '.ps1']);
+const TEXT_EXTENSIONS = new Set(['.mjs', '.js', '.json', '.md', '.css', '.html', '.ps1', '.cs']);
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 async function collectFiles() {

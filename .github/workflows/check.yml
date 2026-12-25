@@ -19,3 +19,5 @@ jobs:
         run: npm run companion:selftest
       - if: runner.os == 'Windows'
         run: npm run companion:uitest
+      - if: runner.os == 'Windows' && matrix.node == 24
+        run: ./scripts/package-windows.ps1

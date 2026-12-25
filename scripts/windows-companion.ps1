@@ -4,6 +4,7 @@ param(
   [switch]$Configure,
   [switch]$SelfTest,
   [switch]$UiTest,
+  [switch]$Portable,
   [string]$ConfigPath
 )
 # NOTE: keep this file ASCII-only. Windows PowerShell 5.1 reads BOM-less files with the
@@ -19,6 +20,7 @@ $legacyTaskName = 'PromptLens Companion'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName = 'PromptLens'
 $dataDir = Join-Path $env:APPDATA 'PromptLens'
+if ($Portable) { $dataDir = Join-Path $app 'data' }
 if (!$ConfigPath) { $ConfigPath = Join-Path $dataDir 'templates.json' }
 $logPath = Join-Path $dataDir 'companion.log'
 $codexProcessNames = @('ChatGPT', 'codex', 'OpenAI.Codex')
@@ -40,6 +42,8 @@ function Write-Log([string]$message) {
 }
 
 function Resolve-Node {
+  $bundled = Join-Path $app 'runtime\node.exe'
+  if (Test-Path -LiteralPath $bundled -PathType Leaf) { return $bundled }
   $command = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($command) { return $command.Source }
   $candidates = @()
@@ -196,7 +200,11 @@ try { $ownsMutex = $mutex.WaitOne(0) } catch {
   # A previous instance was killed while holding the mutex; ownership passes to us.
   if ($_.Exception -is [System.Threading.AbandonedMutexException] -or $_.Exception.InnerException -is [System.Threading.AbandonedMutexException]) { $ownsMutex = $true } else { throw }
 }
-if (!$ownsMutex) { Write-Log 'Another Prompt Lens instance is already running; exiting.'; exit 0 }
+if (!$ownsMutex) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][Windows.Forms.MessageBox]::Show('Prompt Lens is already running. Check the system tray.', 'Prompt Lens')
+  exit 1
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase

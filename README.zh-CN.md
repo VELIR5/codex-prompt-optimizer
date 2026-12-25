@@ -1,5 +1,9 @@
 # Prompt Lens
 
+[![Release](https://img.shields.io/github/v/release/VELIR5/codex-prompt-optimizer?color=4955b3)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest)
+[![Windows x64 Setup](https://img.shields.io/badge/Windows_x64-安装版_EXE-136c55?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe)
+[![Windows x64 Portable](https://img.shields.io/badge/Windows_x64-便携版_ZIP-4057ac?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip)
+
 [English](README.md) · **简体中文**
 
 在 Windows 版 Codex 里点一下星光图标，给当前草稿补上任务说明。你可以审阅、继续编辑或恢复原文，发送时机由你决定。
@@ -7,6 +11,16 @@
 Prompt Lens 使用本地模板，保留原文、代码缩进和 `{{变量}}`。它不会调用模型、读取聊天历史或自动发送。想先试试效果，可以直接用[网页面板](#网页面板)。
 
 ## 在 Windows 上开始
+
+两个版本均内置 Node.js，需 Windows x64、Windows PowerShell 5.1 和 Codex 桌面版。更新前请从托盘退出旧版。
+
+- **安装版**。运行 EXE 并确认，程序安装到 `%LOCALAPPDATA%\Programs\PromptLens\app`，创建桌面快捷方式并随登录启动。
+- **便携版**。完整解压 ZIP 到可写目录，双击 `Prompt Lens.exe`。配置和日志保存在同目录的 `data` 文件夹，不设置自启动。
+
+程序未做代码签名。下载后可运行 `Get-FileHash .\Prompt-Lens-Setup-x64.exe`，与 [SHA-256 校验值](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt)比对。便携版请替换文件名。
+
+<details>
+<summary>从源码启动（可选）</summary>
 
 准备好 Git、Node.js 20 或更高版本、Windows PowerShell 5.1 和 Codex 桌面版。在 PowerShell 中运行以下命令，无需安装 npm 依赖。
 
@@ -17,6 +31,10 @@ npm run companion:install
 ```
 
 安装程序会启动托盘应用，创建桌面快捷方式并设置当前用户登录时启动。请保留项目文件夹。日后可双击桌面上的 **Prompt Lens** 打开，右键托盘图标选择 **Exit Prompt Lens** 可退出。
+
+</details>
+
+## 使用方法
 
 1. 点击 Codex 的消息输入框，输入一段纯文本，例如「登录后又跳回首页，帮我查原因」。
 2. 等待片刻，点击工具栏最右按钮旁的渐变星光，或按 `Ctrl+Alt+O`。屏幕右侧空间不足时，图标会移到输入框上方。

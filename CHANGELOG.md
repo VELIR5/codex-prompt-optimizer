@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Ship a per-user Windows x64 installer, a portable ZIP with local settings and SHA-256 checksums.
+
 - Anchor the gradient action to the focused Codex editor and show a distinct restore arrow.
 - Replace simulated clicks and clipboard transfers with Windows UI Automation and UTF-8 pipes. Older coordinate overrides are ignored.
 - Recheck the editor and draft before writing. Restore only an unchanged result in the same editor.

@@ -1,5 +1,9 @@
 # Prompt Lens
 
+[![Release](https://img.shields.io/github/v/release/VELIR5/codex-prompt-optimizer?color=4955b3)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest)
+[![Windows x64 Setup](https://img.shields.io/badge/Windows_x64-Setup_EXE-136c55?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe)
+[![Windows x64 Portable](https://img.shields.io/badge/Windows_x64-Portable_ZIP-4057ac?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip)
+
 **English** · [简体中文](README.zh-CN.md)
 
 Click the sparkle beside the Codex composer on Windows to add instructions to your draft. Review, edit, or restore it before you send.
@@ -7,6 +11,16 @@ Click the sparkle beside the Codex composer on Windows to add instructions to yo
 Local templates preserve your original wording, indentation and `{{placeholders}}`. Prompt Lens makes no model calls, reads no conversation history and never submits a message. Try the [browser panel](#browser-panel) for a standalone preview.
 
 ## Get started on Windows
+
+Both downloads include Node.js. You need Windows x64, Windows PowerShell 5.1 and Codex Desktop. Quit any previous instance from the tray before updating.
+
+- **Setup** installs to `%LOCALAPPDATA%\Programs\PromptLens\app`, creates a desktop shortcut and starts at sign-in after confirmation.
+- **Portable** runs from a writable folder. Extract the entire ZIP and double-click `Prompt Lens.exe`. Settings and logs stay in the adjacent `data` folder. No startup registration.
+
+These builds are unsigned. Compare `Get-FileHash .\Prompt-Lens-Setup-x64.exe` with the [SHA-256 checksums](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt). Substitute the ZIP filename for the portable build.
+
+<details>
+<summary>Run from source (optional)</summary>
 
 With Git, Node.js 20+, Windows PowerShell 5.1 and Codex Desktop available, run these commands in PowerShell. There are no npm dependencies to install.
 
@@ -17,6 +31,10 @@ npm run companion:install
 ```
 
 The installer starts the tray app, creates a desktop shortcut and registers it for sign-in. Keep the project folder in place. Double-click **Prompt Lens** to start it manually or choose **Exit Prompt Lens** from the tray to quit.
+
+</details>
+
+## Using Prompt Lens
 
 1. Focus the Codex message box and type a plain-text draft such as “Find out why signing in redirects me to the home page.”
 2. Allow a moment for the gradient sparkle to appear beside the rightmost toolbar button. Click it or press `Ctrl+Alt+O`. On narrow screens the icon moves above the composer.
