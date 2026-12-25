@@ -3,11 +3,12 @@ param(
   [switch]$Uninstall,
   [switch]$Configure,
   [switch]$SelfTest,
+  [switch]$UiTest,
   [string]$ConfigPath
 )
 # NOTE: keep this file ASCII-only. Windows PowerShell 5.1 reads BOM-less files with the
 # ANSI code page, so non-ASCII characters would be garbled or break parsing.
-# Chinese prompt text is produced by scripts/optimize-cli.mjs and exchanged as UTF-8 files.
+# Chinese prompt text is produced by scripts/optimize-cli.mjs and exchanged as UTF-8 pipes.
 $ErrorActionPreference = 'Stop'
 
 $app = Split-Path -Parent $PSScriptRoot
@@ -49,7 +50,7 @@ function Resolve-Node {
   return $null
 }
 
-function Invoke-NodeCli([string[]]$Arguments) {
+function Invoke-NodeCli([string[]]$Arguments, [string]$Draft = '') {
   if (!$script:nodePath) { $script:nodePath = Resolve-Node }
   if (!$script:nodePath) { throw 'Node.js was not found. Install Node.js 20+ and make sure node.exe is on PATH.' }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -57,16 +58,26 @@ function Invoke-NodeCli([string[]]$Arguments) {
   $psi.Arguments = (($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = $utf8NoBom
   $psi.StandardErrorEncoding = $utf8NoBom
   $process = [System.Diagnostics.Process]::Start($psi)
-  $stdout = $process.StandardOutput.ReadToEnd()
-  $stderr = $process.StandardError.ReadToEnd()
-  if (!$process.WaitForExit(15000)) { try { $process.Kill() } catch { }; throw 'The Prompt Lens optimizer timed out.' }
-  if ($process.ExitCode -ne 0) { throw ('The Prompt Lens optimizer failed: ' + $stderr.Trim()) }
-  return $stdout
+  try {
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    $bytes = $utf8NoBom.GetBytes($Draft)
+    $write = $process.StandardInput.BaseStream.WriteAsync($bytes,0,$bytes.Length)
+    if (!$write.Wait(5000)) { throw 'Input timed out.' }
+    $process.StandardInput.Close()
+    if (!$process.WaitForExit(10000)) { throw 'Optimizer timed out.' }
+    if ($process.ExitCode -ne 0) { throw 'Optimizer failed. Check Node.js and template permissions.' }
+    return $stdout.Result
+  } finally {
+    if (!$process.HasExited) { $process.Kill() }
+    $process.Dispose()
+  }
 }
 
 function Initialize-Config {
@@ -75,28 +86,8 @@ function Initialize-Config {
 }
 
 function Get-OptimizedText([string]$text) {
-  $base = Join-Path ([System.IO.Path]::GetTempPath()) ('promptlens-' + [guid]::NewGuid().ToString('N'))
-  $inFile = "$base.in.txt"
-  $outFile = "$base.out.json"
-  try {
-    [System.IO.File]::WriteAllText($inFile, $text, $utf8NoBom)
-    Invoke-NodeCli -Arguments @($cli, '--input', $inFile, '--output', $outFile, '--config', $ConfigPath) | Out-Null
-    return ([System.IO.File]::ReadAllText($outFile, $utf8NoBom) | ConvertFrom-Json)
-  } finally {
-    Remove-Item -LiteralPath $inFile, $outFile -Force -ErrorAction SilentlyContinue
-  }
-}
-
-function Get-ClickOffset {
-  $offset = @{ FromRight = 720; FromBottom = 135 }
-  try {
-    $config = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    if ($config.inputClickOffset) {
-      if ($null -ne ($config.inputClickOffset.fromRight -as [int])) { $offset.FromRight = [int]$config.inputClickOffset.fromRight }
-      if ($null -ne ($config.inputClickOffset.fromBottom -as [int])) { $offset.FromBottom = [int]$config.inputClickOffset.fromBottom }
-    }
-  } catch { }
-  return $offset
+  $json = Invoke-NodeCli -Arguments @($cli, '--input', '-', '--output', '-', '--config', $ConfigPath) -Draft $text
+  return ($json | ConvertFrom-Json)
 }
 
 function Remove-LegacyStartup {
@@ -110,7 +101,7 @@ function Remove-LegacyStartup {
 
 function Stop-OtherInstances {
   $others = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
-      $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -like '*windows-companion.ps1*' -and
+      $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match ('(?i)\s-File\s+"?' + [regex]::Escape($PSCommandPath) + '"?(?:\s|$)') -and
       $_.CommandLine -notmatch '\s-(Install|Uninstall|Configure|SelfTest)\b'
     })
   foreach ($other in $others) {
@@ -149,8 +140,8 @@ if ($SelfTest) {
     [System.IO.File]::WriteAllText($ConfigPath, $legacy, (New-Object System.Text.UTF8Encoding($true)))
     $result = Get-OptimizedText 'hello'
     Assert-Check (!$result.warning -and $result.text.StartsWith($zhPrefix)) 'legacy BOM config uses the built-in zh template'
-    $offset = Get-ClickOffset
-    Assert-Check ($offset.FromRight -eq 720 -and $offset.FromBottom -eq 135) 'click offset defaults'
+    $long = ('x' * 90000) + $unicode
+    Assert-Check ((Get-OptimizedText $long).text.EndsWith($long, [StringComparison]::Ordinal)) 'large pipe transfer'
   } catch {
     Write-Host "FAIL - unexpected error: $($_.Exception.Message)"; $script:failures++
   } finally {
@@ -177,7 +168,8 @@ if ($Uninstall) {
 }
 
 if ($Install) {
-  try { Initialize-Config } catch { Write-Host "Warning: $($_.Exception.Message)" }
+  if (!(Resolve-Node)) { throw 'Install Node.js 20+ first.' }
+  Initialize-Config
   Remove-LegacyStartup
   $shell = New-Object -ComObject WScript.Shell
   $shortcut = $shell.CreateShortcut($desktopLauncher)
@@ -189,14 +181,16 @@ if ($Install) {
   # Single autostart mechanism: the per-user Run key (the Startup-folder shortcut is no longer used).
   New-ItemProperty -Path $runKey -Name $runName -Value "`"$powershellExe`" $launchArgs" -PropertyType String -Force | Out-Null
   Stop-OtherInstances | Out-Null
-  Start-Process -FilePath $powershellExe -ArgumentList $launchArgs -WindowStyle Hidden
+  $child = Start-Process -FilePath $powershellExe -ArgumentList $launchArgs -WindowStyle Hidden -PassThru
+  if ($child.WaitForExit(3000)) { throw 'Prompt Lens exited during startup. Check companion.log.' }
   Write-Host 'Installed. Prompt Lens is running now (tray icon) and will start automatically when you sign in.'
   exit 0
 }
 
 # ---------------------------------------------------------------- companion runtime
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\PromptLensCompanion')
+$mutexName = if ($UiTest) { "Local\LensTest-$PID" } else { 'Local\PromptLensCompanion' }
+$mutex = New-Object System.Threading.Mutex($false, $mutexName)
 $ownsMutex = $false
 try { $ownsMutex = $mutex.WaitOne(0) } catch {
   # A previous instance was killed while holding the mutex; ownership passes to us.
@@ -205,11 +199,21 @@ try { $ownsMutex = $mutex.WaitOne(0) } catch {
 if (!$ownsMutex) { Write-Log 'Another Prompt Lens instance is already running; exiting.'; exit 0 }
 
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -ReferencedAssemblies System.Windows.Forms -WarningAction SilentlyContinue @'
 using System;
 using System.Windows.Forms;
+public class LensKey : EventArgs { public int Id; }
 public class PromptLensOverlay : Form {
+  public event EventHandler<LensKey> Hotkey;
+  protected override void WndProc(ref Message m) {
+    if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE
+    if (m.Msg == 0x312 && Hotkey != null) {
+      Hotkey(this, new LensKey { Id = m.WParam.ToInt32() });
+      return;
+    }
+    base.WndProc(ref m);
+  }
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000080; return cp; } }
 }
@@ -218,29 +222,19 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class PromptLensNative {
+  [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
   [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
   [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-  [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG msg, IntPtr hWnd, uint min, uint max, uint remove);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
-  public struct MSG { public IntPtr hWnd; public uint message; public UIntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }
-  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 '@
-
-$WM_HOTKEY = 0x0312
-$MOD_CONTROL = 0x0002
-$MOD_ALT = 0x0001
+[void][PromptLensNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $script:previous = $null       # text before the last optimization
 $script:lastOptimized = $null  # text we pasted, used to detect later edits
 $script:busy = $false
-$script:running = $true
-$script:targetWindow = [IntPtr]::Zero
+$script:activeKey = $null
 $script:tray = $null
 
 function Show-Notice([string]$message, [string]$level = 'Info') {
@@ -253,185 +247,146 @@ function Show-Notice([string]$message, [string]$level = 'Info') {
   $script:tray.ShowBalloonTip(4000)
 }
 
-function Get-CodexWindow {
-  foreach ($name in $codexProcessNames) {
-    $process = Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-    if ($process) { return $process.MainWindowHandle }
-  }
-  return [IntPtr]::Zero
-}
-
-function Test-CodexForeground {
+function Get-Composer {
   $window = [PromptLensNative]::GetForegroundWindow()
-  if ($window -eq [IntPtr]::Zero) { return $false }
+  if (!$window.ToInt64()) { return }
   [uint32]$processId = 0
-  [PromptLensNative]::GetWindowThreadProcessId($window, [ref]$processId) | Out-Null
-  try { return ($codexProcessNames -contains (Get-Process -Id $processId -ErrorAction Stop).ProcessName) } catch { return $false }
-}
-
-function Wait-ModifierRelease {
-  # Global hotkeys fire while Ctrl/Alt are still held; sending Ctrl+A then would become Ctrl+Alt+A.
-  $deadline = [DateTime]::UtcNow.AddMilliseconds(1500)
-  while ([DateTime]::UtcNow -lt $deadline) {
-    $held = $false
-    foreach ($vk in 0x10, 0x11, 0x12, 0x5B, 0x5C) { if ([PromptLensNative]::GetAsyncKeyState($vk) -band 0x8000) { $held = $true } }
-    if (!$held) { return }
-    Start-Sleep -Milliseconds 20
+  [void][PromptLensNative]::GetWindowThreadProcessId($window, [ref]$processId)
+  $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+  if (!$process -or $codexProcessNames -notcontains $process.ProcessName) { return }
+  if ($process.ProcessName -eq 'ChatGPT' -and $process.Path -notmatch '\\OpenAI\.Codex_[^\\]+\\app\\ChatGPT\.exe$') { return }
+  $editor = [Windows.Automation.AutomationElement]::FocusedElement
+  if (!$editor -or $editor.Current.ProcessId -ne $processId -or
+      $editor.Current.ClassName -notmatch '(^| )ProseMirror( |$)' -or
+      $editor.Current.IsPassword -or $editor.Current.IsOffscreen -or !$editor.Current.HasKeyboardFocus) { return }
+  $parent = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($editor)
+  if (!$parent) { return }
+  $box = $editor.Current.BoundingRectangle
+  $bounds = $parent.Current.BoundingRectangle
+  if ($box.IsEmpty -or $bounds.IsEmpty -or $bounds.Bottom -le $box.Bottom) { return }
+  $pattern = $editor.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+  if ($pattern.Current.IsReadOnly) { return }
+  return @{
+    Key = "$window/" + ($editor.GetRuntimeId() -join '.')
+    Value = $pattern
+    Bounds = $bounds
+    Box = $box
+    Parent = $parent
   }
 }
 
-function Enter-Codex([bool]$FromButton) {
-  if (Test-CodexForeground) { return $true }  # focus is already where the user left it; do not click
-  if (!$FromButton -or $script:targetWindow -eq [IntPtr]::Zero) { return $false }
-  [PromptLensNative]::SetForegroundWindow($script:targetWindow) | Out-Null
-  Start-Sleep -Milliseconds 150
-  if (!(Test-CodexForeground)) { Show-Notice 'Could not bring Codex to the front. Click the Codex input box and try again.' 'Warning'; return $false }
-  # Codex was in the background: click where the composer usually is (configurable via inputClickOffset).
-  $offset = Get-ClickOffset
-  $rect = New-Object PromptLensNative+RECT
-  [PromptLensNative]::GetWindowRect($script:targetWindow, [ref]$rect) | Out-Null
-  $x = [Math]::Max($rect.Left + 250, $rect.Right - $offset.FromRight)
-  $y = $rect.Bottom - $offset.FromBottom
-  [PromptLensNative]::SetCursorPos($x, $y) | Out-Null
-  [PromptLensNative]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-  [PromptLensNative]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 120
-  return $true
+function Get-Anchor($target) {
+  $condition = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+  $buttons = $target.Parent.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+  $last = $null
+  foreach ($item in $buttons) {
+    $rect = $item.Current.BoundingRectangle
+    if (!$rect.IsEmpty -and $rect.Top -ge $target.Box.Bottom -and $rect.Right -le $target.Bounds.Right + 1 -and
+        (!$last -or $rect.Right -gt $last.Right)) { $last = $rect }
+  }
+  if (!$last -or $last.Right -lt $target.Box.Right - 16) { return }
+  $size = [int][Math]::Min(48.0, [Math]::Max(22.0, $last.Height * 0.78))
+  $left = [int]($last.Right + $last.Height * 0.24)
+  $top = [int]($last.Top + ($last.Height - $size) / 2)
+  $screen = [Windows.Forms.Screen]::FromPoint([Drawing.Point]::new([int]$last.Left,[int]$last.Top)).WorkingArea
+  if ($left + $size -gt $screen.Right) {
+    $left = [int]($last.Right - $size)
+    $top = [int]($target.Bounds.Top - $size - 4)
+  }
+  return [Drawing.Rectangle]::new($left,$top,$size,$size)
 }
 
-function Get-ClipboardText {
-  try { if ([System.Windows.Forms.Clipboard]::ContainsText()) { return [System.Windows.Forms.Clipboard]::GetText() } } catch { }
-  return $null
-}
-
-function Save-Clipboard {
-  $saved = @{ Data = $null; Text = (Get-ClipboardText) }
-  try {
-    $source = [System.Windows.Forms.Clipboard]::GetDataObject()
-    if ($source) {
-      $snapshot = New-Object System.Windows.Forms.DataObject
-      $count = 0
-      foreach ($format in $source.GetFormats($false)) {
-        try { $data = $source.GetData($format, $false); if ($null -ne $data) { $snapshot.SetData($format, $false, $data); $count++ } } catch { }
-      }
-      if ($count) { $saved.Data = $snapshot }
-    }
-  } catch { }
-  return $saved
-}
-
-function Restore-Clipboard($saved) {
-  try {
-    if ($saved.Data) { [System.Windows.Forms.Clipboard]::SetDataObject($saved.Data, $true, 5, 60); return }
-  } catch { }
-  try {
-    if ($saved.Text) { [System.Windows.Forms.Clipboard]::SetDataObject($saved.Text, $true, 5, 60) } else { [System.Windows.Forms.Clipboard]::Clear() }
-  } catch { Write-Log "Clipboard restore failed: $($_.Exception.Message)" }
-}
-
-function Copy-ComposerText {
-  # Clear first so an empty composer cannot leave stale clipboard content to be "optimized".
-  try { [System.Windows.Forms.Clipboard]::Clear() } catch { }
-  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 80
-  [System.Windows.Forms.SendKeys]::SendWait('^c')
-  $deadline = [DateTime]::UtcNow.AddMilliseconds(500)
-  do {
-    Start-Sleep -Milliseconds 40
-    $text = Get-ClipboardText
-    if ($text) { return $text }
-  } while ([DateTime]::UtcNow -lt $deadline)
-  return $null
-}
-
-function Paste-ComposerText([string]$text) {
-  [System.Windows.Forms.Clipboard]::SetDataObject($text, $true, 5, 60)
-  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 60
-  [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 250
-}
-
-function Format-Comparable([string]$text) {
-  if ($null -eq $text) { return '' }
-  return ($text -replace "`r`n?", "`n").Trim()
-}
-
-function Set-RestoreState($original, $optimized) {
+function Set-RestoreState($original, $optimized, $key) {
   $script:previous = $original
   $script:lastOptimized = $optimized
+  $script:restoreKey = $key
   if ($script:button) {
-    $label = if ($original) { 'Prompt Lens: restore original prompt' } else { 'Prompt Lens: optimize prompt' }
-    $script:button.AccessibleName = $label
-    if ($script:tooltip) { $script:tooltip.SetToolTip($script:button, $label) }
+    $script:button.AccessibleName = if ($original) { 'Restore original prompt' } else { 'Optimize prompt' }
     $script:button.Invalidate()
   }
 }
 
-function Invoke-PromptLens([ValidateSet('Optimize', 'Restore', 'Toggle')][string]$Mode, [bool]$FromButton = $false) {
+function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$Mode) {
   if ($script:busy) { return }
   $script:busy = $true
-  $clipboard = $null
   try {
-    if (!(Enter-Codex $FromButton)) { return }
-    Wait-ModifierRelease
-    $clipboard = Save-Clipboard
-
-    if ($Mode -eq 'Restore') {
-      if (!$script:previous) { Show-Notice 'Nothing to restore yet.'; return }
-      Paste-ComposerText $script:previous
-      Set-RestoreState $null $null
+    $target = Get-Composer
+    if (!$target -or ($Mode -eq 'Toggle' -and $target.Key -cne $script:activeKey)) { return }
+    $text = $target.Value.Current.Value
+    if ([string]::IsNullOrWhiteSpace($text)) { Set-RestoreState $null $null $null; return }
+    $undo = $script:previous -and $target.Key -ceq $script:restoreKey -and $text -ceq $script:lastOptimized
+    if ($Mode -eq 'Restore' -and !$undo) {
+      Show-Notice 'No matching draft to restore. Your current edits were kept.'
       return
     }
-
-    $text = Copy-ComposerText
-    if ($Mode -eq 'Toggle' -and $script:previous -and (Format-Comparable $text) -eq (Format-Comparable $script:lastOptimized)) {
-      Paste-ComposerText $script:previous
-      Set-RestoreState $null $null
+    if ($undo) {
+      if ($Mode -eq 'Optimize') { return }
+      $next = $script:previous
+    } else {
+      $result = Get-OptimizedText $text
+      if ($result.warning) { Show-Notice $result.warning 'Warning' }
+      $next = $result.text
+    }
+    if (!$next -or $text -ceq $next) { return }
+    $current = Get-Composer
+    if (!$current -or $target.Key -cne $current.Key -or $text -cne $current.Value.Current.Value) {
+      Show-Notice 'Focus or draft changed. Try again.' 'Warning'
       return
     }
-    if (!$text -or !$text.Trim()) { Show-Notice 'The Codex input box is empty, so nothing was changed.' 'Warning'; return }
-
-    $result = Get-OptimizedText $text
-    if (!$result.text) { return }
-    Paste-ComposerText $result.text
-    Set-RestoreState $text $result.text
-    if ($result.warning) { Show-Notice $result.warning 'Warning' }
+    $current.Value.SetValue($next)
+    # Chromium acknowledges accessibility writes before publishing the new value.
+    $expected = $next -replace "\r\n?", "`n"
+    $deadline = [DateTime]::UtcNow.AddMilliseconds(900)
+    do {
+      Start-Sleep -Milliseconds 45
+      $actual = $current.Value.Current.Value
+      $matched = [string]::Equals(($actual -replace "\r\n?", "`n"), $expected, [StringComparison]::Ordinal)
+    } until ($matched -or [DateTime]::UtcNow -ge $deadline)
+    if (!$matched) {
+      Show-Notice 'Could not verify the change. Check the draft before sending.' 'Warning'
+      return
+    }
+    if ($undo) { Set-RestoreState $null $null $null }
+    else { Set-RestoreState $text $actual $target.Key }
   } catch {
-    Show-Notice ('Prompt Lens failed: ' + $_.Exception.Message) 'Error'
-  } finally {
-    if ($clipboard) { Restore-Clipboard $clipboard }
-    $script:busy = $false
-  }
+    Show-Notice 'Could not update the focused editor. Check Node.js and the Codex input box.' 'Error'
+  } finally { $script:busy = $false }
 }
 
 function Draw-PromptLensMark($graphics, [bool]$badge) {
-  $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-  $colors = @(
-    [System.Drawing.Color]::FromArgb(65, 145, 255),
-    [System.Drawing.Color]::FromArgb(80, 205, 150),
-    [System.Drawing.Color]::FromArgb(245, 190, 70),
-    [System.Drawing.Color]::FromArgb(220, 80, 120))
-  $shapes = @(
-    @(16, 3, 16, 15, 5, 15),
-    @(16, 3, 27, 15, 16, 15),
-    @(5, 17, 16, 17, 16, 29),
-    @(16, 17, 27, 17, 16, 29))
-  for ($i = 0; $i -lt 4; $i++) {
-    $s = $shapes[$i]
-    $points = [System.Drawing.Point[]]@(
-      (New-Object System.Drawing.Point($s[0], $s[1])),
-      (New-Object System.Drawing.Point($s[2], $s[3])),
-      (New-Object System.Drawing.Point($s[4], $s[5])))
-    $brush = New-Object System.Drawing.SolidBrush($colors[$i])
-    $graphics.FillPolygon($brush, $points)
-    $brush.Dispose()
+  $graphics.SmoothingMode = 'AntiAlias'
+  if ($badge) {
+    $pen = [Drawing.Pen]::new([Drawing.Color]::WhiteSmoke, 2.2)
+    $pen.LineJoin = 'Round'
+    $graphics.DrawArc($pen,8,9,16,15, -100, 245)
+    $graphics.DrawLines($pen, [Drawing.Point[]]@([Drawing.Point]::new(16,5),[Drawing.Point]::new(11,10),[Drawing.Point]::new(17,14)))
+    $pen.Dispose()
+    return
   }
-  if ($badge) { $graphics.FillEllipse([System.Drawing.Brushes]::White, 22, 22, 8, 8) }
+  $star = New-Object Drawing.Drawing2D.GraphicsPath
+  $star.AddBezier(16,2,18,12,20,14,30,16)
+  $star.AddBezier(30,16,20,18,18,20,16,30)
+  $star.AddBezier(16,30,14,20,12,18,2,16)
+  $star.AddBezier(2,16,12,14,14,12,16,2)
+  $brush = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Point]::new(7,7),[Drawing.Point]::new(25,25),
+    [Drawing.Color]::FromArgb(66,221,255),[Drawing.Color]::FromArgb(255,133,186))
+  $blend = New-Object Drawing.Drawing2D.ColorBlend
+  $blend.Colors = @($brush.LinearColors[0],[Drawing.Color]::FromArgb(143,147,255),$brush.LinearColors[1])
+  $blend.Positions = [single[]]@(0,0.52,1)
+  $brush.InterpolationColors = $blend
+  $graphics.FillPath($brush,$star)
+  $brush.Dispose()
+  $star.Dispose()
 }
 
 function New-PromptLensIcon {
   $bitmap = New-Object System.Drawing.Bitmap(32, 32)
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   try { $graphics.Clear([System.Drawing.Color]::Transparent); Draw-PromptLensMark $graphics $false } finally { $graphics.Dispose() }
-  return [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+  $handle = $bitmap.GetHicon()
+  try { return [Drawing.Icon]::FromHandle($handle).Clone() }
+  finally { [void][PromptLensNative]::DestroyIcon($handle); $bitmap.Dispose() }
 }
 
 $form = $null
@@ -439,80 +394,126 @@ $timer = $null
 $hotkeyOptimize = $false
 $hotkeyRestore = $false
 try {
-  # Tray icon: error notifications and a way to quit without Task Manager.
-  $script:tray = New-Object System.Windows.Forms.NotifyIcon
-  $script:tray.Icon = New-PromptLensIcon
-  $script:tray.Text = 'Prompt Lens (Ctrl+Alt+O / Ctrl+Alt+Z)'
-  $menu = New-Object System.Windows.Forms.ContextMenuStrip
-  [void]$menu.Items.Add('Edit templates', $null, { try { Initialize-Config; Start-Process notepad.exe -ArgumentList ('"' + $ConfigPath + '"') } catch { Show-Notice $_.Exception.Message 'Error' } })
-  [void]$menu.Items.Add('Open log', $null, { try { if (Test-Path -LiteralPath $logPath) { Start-Process notepad.exe -ArgumentList ('"' + $logPath + '"') } else { Show-Notice 'No log entries yet.' } } catch { } })
-  [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-  [void]$menu.Items.Add('Exit Prompt Lens', $null, { $script:running = $false })
-  $script:tray.ContextMenuStrip = $menu
-  $script:tray.Visible = $true
+  if (!$UiTest) {
+    # Tray icon: error notifications and a way to quit without Task Manager.
+    $script:tray = New-Object System.Windows.Forms.NotifyIcon
+    $script:tray.Icon = New-PromptLensIcon
+    $script:tray.Text = 'Prompt Lens (Ctrl+Alt+O / Ctrl+Alt+Z)'
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    [void]$menu.Items.Add('Edit templates', $null, { try { Initialize-Config; Start-Process notepad.exe -ArgumentList ('"' + $ConfigPath + '"') } catch { Show-Notice $_.Exception.Message 'Error' } })
+    [void]$menu.Items.Add('Open log', $null, { try { if (Test-Path -LiteralPath $logPath) { Start-Process notepad.exe -ArgumentList ('"' + $logPath + '"') } else { Show-Notice 'No log entries yet.' } } catch { } })
+    [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    [void]$menu.Items.Add('Exit Prompt Lens', $null, { [Windows.Forms.Application]::ExitThread() })
+    $script:tray.ContextMenuStrip = $menu
+    $script:tray.Visible = $true
 
-  try { Initialize-Config } catch { Show-Notice $_.Exception.Message 'Error' }
+    try { Initialize-Config } catch { Show-Notice $_.Exception.Message 'Error' }
+  }
 
   $form = New-Object PromptLensOverlay
-  $form.FormBorderStyle = 'None'; $form.ShowInTaskbar = $false; $form.TopMost = $true; $form.Text = 'Prompt Lens'
-  $form.StartPosition = 'Manual'; $form.Size = New-Object System.Drawing.Size(32, 32)
-  $form.BackColor = [System.Drawing.Color]::FromArgb(42, 42, 42)
-  $form.Region = New-Object System.Drawing.Region([System.Drawing.Rectangle]::new(0, 0, 32, 32))
-  $form.Opacity = 0.96
-  $script:button = New-Object System.Windows.Forms.Button
-  $script:button.Dock = 'Fill'; $script:button.FlatStyle = 'Flat'; $script:button.FlatAppearance.BorderSize = 0; $script:button.TabStop = $false
-  $script:button.BackColor = [System.Drawing.Color]::FromArgb(36, 36, 36)
-  $script:button.Text = ''
-  $script:button.Cursor = [System.Windows.Forms.Cursors]::Hand
-  $script:button.Add_Paint({ param($control, $paintArgs) try { Draw-PromptLensMark $paintArgs.Graphics ([bool]$script:previous) } catch { } })
-  $script:button.Add_Click({ Invoke-PromptLens -Mode Toggle -FromButton $true })
-  $script:tooltip = New-Object System.Windows.Forms.ToolTip
-  $form.Controls.Add($script:button)
-  Set-RestoreState $null $null
+  $form.FormBorderStyle = 'None'
+  $form.ShowInTaskbar = $false
+  $form.TopMost = $true
+  $form.Text = 'Prompt Lens'
+  $form.StartPosition = 'Manual'
+  $form.BackColor = [Drawing.Color]::FromArgb(36,36,40)
+  $script:button = $form
+  $form.Cursor = [Windows.Forms.Cursors]::Hand
+  $form.Add_Paint({ param($control,$paintArgs)
+    $paintArgs.Graphics.ScaleTransform($control.Width / 32.0, $control.Height / 32.0)
+    Draw-PromptLensMark $paintArgs.Graphics ([bool]$script:previous)
+  })
+  $form.Add_MouseClick({ param($control,$click)
+    if ($click.Button -eq 'Left') { Invoke-PromptLens Toggle }
+  })
+  $form.Add_Hotkey({ param($control,$eventArgs)
+    if ($eventArgs.Id -eq 1) { Invoke-PromptLens Optimize } else { Invoke-PromptLens Restore }
+  })
+  Set-RestoreState $null $null $null
 
-  $timer = New-Object System.Windows.Forms.Timer
+  if ($UiTest) {
+    # Exercise real form handlers against an isolated draft, without registering hotkeys.
+    $script:activeKey = 'test'
+    $script:fixture = [pscustomobject]@{ Current = @{ Value = 'draft' } }
+    $script:fixture | Add-Member ScriptMethod SetValue { param($value) $this.Current.Value = $value }
+    function Get-Composer { return @{ Key = 'test'; Value = $script:fixture } }
+    function Show-Notice($message,$level) { if ($level -eq 'Error') { throw $message } }
+    $ConfigPath = Join-Path $PSScriptRoot 'missing-test-config.json'
+    $form.Bounds = [Drawing.Rectangle]::new(50,50,32,32)
+    $image = [Drawing.Bitmap]::new(32,32)
+    $form.DrawToBitmap($image,$form.ClientRectangle)
+    if ($image.GetPixel(16,16).B -lt 120) { throw 'Icon did not render.' }
+    $image.Dispose()
+    $click = [Windows.Forms.Control].GetMethod('OnMouseClick', [Reflection.BindingFlags]'Instance,NonPublic')
+    $eventData = [Windows.Forms.MouseEventArgs]::new('Left',1,16,16,0)
+    $click.Invoke($form,@($eventData))
+    if (!$script:previous -or $script:fixture.Current.Value -eq 'draft') { throw 'Click failed.' }
+    $click.Invoke($form,@($eventData))
+    if ($script:fixture.Current.Value -cne 'draft') { throw 'Restore failed.' }
+    Invoke-PromptLens Optimize
+    $script:fixture.Current.Value += ' '
+    $edited = $script:fixture.Current.Value
+    Invoke-PromptLens Restore
+    if ($script:fixture.Current.Value -cne $edited) { throw 'Lost a manual edit.' }
+    Write-Host 'Icon, click, restore and manual edit checks passed.'
+    return
+  }
+
+  function Set-Shortcuts([bool]$enabled) {
+    if ($enabled -eq [bool]$script:keysEnabled) { return }
+    $script:keysEnabled = $enabled
+    if ($enabled) {
+      $script:hotkeyOptimize = [PromptLensNative]::RegisterHotKey($form.Handle, 1, 0x4003, 0x4F)
+      $script:hotkeyRestore = [PromptLensNative]::RegisterHotKey($form.Handle, 2, 0x4003, 0x5A)
+      if ((!$script:hotkeyOptimize -or !$script:hotkeyRestore) -and !$script:warned) {
+        $script:warned = $true
+        Show-Notice 'Shortcut conflict. Use the floating button.' 'Warning'
+      }
+    } else {
+      if ($script:hotkeyOptimize) { [void][PromptLensNative]::UnregisterHotKey($form.Handle, 1) }
+      if ($script:hotkeyRestore) { [void][PromptLensNative]::UnregisterHotKey($form.Handle, 2) }
+      $script:hotkeyOptimize = $script:hotkeyRestore = $false
+    }
+  }
+
+  $timer = New-Object Windows.Forms.Timer
   $timer.Interval = 350
   $timer.Add_Tick({
-      try {
-        $window = Get-CodexWindow
-        $script:targetWindow = $window
-        if ($window -ne [IntPtr]::Zero) {
-          $rect = New-Object PromptLensNative+RECT
-          [PromptLensNative]::GetWindowRect($window, [ref]$rect) | Out-Null
-          $form.Location = New-Object System.Drawing.Point(($rect.Right - 112), ($rect.Bottom - 86))
-          if (!$form.Visible) { $form.Show() }
-        } elseif ($form.Visible) { $form.Hide() }
-      } catch { Write-Log "Overlay update failed: $($_.Exception.Message)" }
-    })
+    if ($script:busy) { return }
+    try {
+      $target = Get-Composer
+      Set-Shortcuts ([bool]$target)
+      if (!$target) { $form.Hide(); $script:activeKey = $null; return }
+      if ($script:previous -and ($script:restoreKey -cne $target.Key -or $target.Value.Current.Value -cne $script:lastOptimized)) {
+        Set-RestoreState $null $null $null
+      }
+      $anchor = Get-Anchor $target
+      if (!$anchor) { $form.Hide(); return }
+      $script:activeKey = $target.Key
+      if ($form.Bounds -ne $anchor) {
+        $form.Bounds = $anchor
+        $circle = New-Object Drawing.Drawing2D.GraphicsPath
+        $circle.AddEllipse(0,0,$anchor.Width,$anchor.Height)
+        $form.Region = [Drawing.Region]::new($circle)
+        $circle.Dispose()
+      }
+      if (!$form.Visible) { $form.Show() }
+    } catch { Set-Shortcuts $false; $form.Hide() }
+  })
   $timer.Start()
 
-  $hotkeyOptimize = [PromptLensNative]::RegisterHotKey([IntPtr]::Zero, 1, $MOD_CONTROL -bor $MOD_ALT, 0x4F)
-  $hotkeyRestore = [PromptLensNative]::RegisterHotKey([IntPtr]::Zero, 2, $MOD_CONTROL -bor $MOD_ALT, 0x5A)
-  if (!$hotkeyOptimize -or !$hotkeyRestore) {
-    Show-Notice 'Ctrl+Alt+O or Ctrl+Alt+Z is used by another app. The floating button still works.' 'Warning'
-  }
   Write-Log 'Prompt Lens started.'
-
-  while ($script:running) {
-    $message = New-Object PromptLensNative+MSG
-    # Only take WM_HOTKEY from the queue; every other message is left for DoEvents to dispatch.
-    while ([PromptLensNative]::PeekMessage([ref]$message, [IntPtr]::Zero, $WM_HOTKEY, $WM_HOTKEY, 1)) {
-      $id = $message.wParam.ToUInt32()
-      if ($id -eq 1) { Invoke-PromptLens -Mode Optimize } elseif ($id -eq 2) { Invoke-PromptLens -Mode Restore }
-    }
-    [System.Windows.Forms.Application]::DoEvents()
-    Start-Sleep -Milliseconds 25
-  }
+  [Windows.Forms.Application]::Run()
 } catch {
-  Write-Log "Fatal: $($_.Exception.Message)"
+  if (!$UiTest) { Write-Log "Fatal: $($_.Exception.Message)" }
   throw
 } finally {
   if ($timer) { $timer.Stop() }
-  if ($hotkeyOptimize) { [PromptLensNative]::UnregisterHotKey([IntPtr]::Zero, 1) | Out-Null }
-  if ($hotkeyRestore) { [PromptLensNative]::UnregisterHotKey([IntPtr]::Zero, 2) | Out-Null }
+  if ($hotkeyOptimize) { [PromptLensNative]::UnregisterHotKey($form.Handle, 1) | Out-Null }
+  if ($hotkeyRestore) { [PromptLensNative]::UnregisterHotKey($form.Handle, 2) | Out-Null }
   if ($script:tray) { $script:tray.Visible = $false; $script:tray.Dispose() }
   if ($form) { $form.Close() }
   if ($ownsMutex) { $mutex.ReleaseMutex() }
   $mutex.Dispose()
-  Write-Log 'Prompt Lens stopped.'
+  if (!$UiTest) { Write-Log 'Prompt Lens stopped.' }
 }

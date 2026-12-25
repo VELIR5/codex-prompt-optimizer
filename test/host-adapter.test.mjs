@@ -42,6 +42,13 @@ function setup(value = '') {
 
 const type = (input, value) => { input.value = value; input.dispatchEvent(new Event('input')); };
 
+test('even whitespace edits invalidate restore', () => {
+  const { input, button } = setup('draft');
+  button.click();
+  type(input, input.value + '  ');
+  assert.equal(button.dataset.state, undefined);
+});
+
 test('optimizes and restores the original prompt', () => {
   const { input, button } = setup('修复登录 bug');
   button.click();

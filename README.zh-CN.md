@@ -1,84 +1,58 @@
 # Prompt Lens
 
-> Codex 一键提示词优化器：把模糊想法变成清晰、可执行的指令。
+[English](README.md) · **简体中文**
 
-Prompt Lens 是一个轻量、隐私优先的 Codex companion。选择模板，点击「立即优化」，即可在发送前获得结构化提示词，并支持复制或返回编辑。输入内容只在本机处理。
+在 Windows 版 Codex 里点一下星光图标，给当前草稿补上任务说明。你可以审阅、继续编辑或恢复原文，发送时机由你决定。
 
-## 功能
+Prompt Lens 使用本地模板，保留原文、代码缩进和 `{{变量}}`。它不会调用模型、读取聊天历史或自动发送。想先试试效果，可以直接用[网页面板](#网页面板)。
 
-- 任务、代码实现、代码审查、写作润色模板，支持自定义模板
-- 中英文界面与输出切换（选择会被记住）
-- 快捷键：`Ctrl+Enter`
-- 保留代码缩进，适合直接贴代码片段
-- 无 API Key、无服务器、无遥测、无云端存储
+## 在 Windows 上开始
 
-## 本地运行
+准备好 Git、Node.js 20 或更高版本、Windows PowerShell 5.1 和 Codex 桌面版。在 PowerShell 中运行以下命令，无需安装 npm 依赖。
 
-```bash
+```powershell
 git clone https://github.com/VELIR5/codex-prompt-optimizer.git
 cd codex-prompt-optimizer
-npm test
-npm run format:check
-npm run dev
+npm run companion:install
 ```
 
-访问 `http://127.0.0.1:4173` 即可预览。接入 Codex 网页时，从 `src/host-adapter.mjs` 调用 `observeComposer({ selector: 'textarea' })`，它会监听动态渲染的输入框并注入行内优化按钮；点击一次优化，再点击即可恢复原文。如果优化后你又修改了内容，按钮会回到「优化」状态，不会用旧原文覆盖你的修改。可选参数：`template`、`language`、`buttonText`；返回的函数用于停止监听并移除按钮。适配层兼容 React 受控的 `textarea` 和 contenteditable 编辑器。
+安装程序会启动托盘应用，创建桌面快捷方式并设置当前用户登录时启动。请保留项目文件夹。日后可双击桌面上的 **Prompt Lens** 打开，右键托盘图标选择 **Exit Prompt Lens** 可退出。
 
-## Codex Desktop 一键使用（Windows）
+1. 点击 Codex 的消息输入框，输入一段纯文本，例如「登录后又跳回首页，帮我查原因」。
+2. 等待片刻，点击工具栏最右按钮旁的渐变星光，或按 `Ctrl+Alt+O`。屏幕右侧空间不足时，图标会移到输入框上方。
+3. 检查改写后的草稿。点回转箭头或按 `Ctrl+Alt+Z` 恢复。手动修改内容后，旧的恢复操作会失效。
 
-这是 Windows 桌面 companion，不修改 Codex 安装文件：
+## 选择模板
 
-1. 安装 Node.js 20+（companion 运行时需要能找到 `node.exe`），打开 PowerShell（不是在 Codex 输入框中执行）。本项目无第三方依赖，无需 `npm install`。
-2. 执行 `npm run companion:install`：注册登录自启动、创建桌面快捷方式，并**立即启动** companion。系统托盘会出现 Prompt Lens 图标。
-3. 打开 Codex，把光标放在输入框并输入提示词。
-4. 按 `Ctrl+Alt+O`：自动选中输入框内容、优化并写回，剪贴板会恢复成原来的内容。
-5. 如需恢复，按 `Ctrl+Alt+Z`。
+右键托盘图标，选择 **Edit templates**。修改 `%APPDATA%\PromptLens\templates.json` 中的 `activeTemplate`，保存后下次优化生效。
 
-只要 Codex Desktop 窗口打开，窗口右下角发送区域附近就会显示一个 32×32 的**四色三角图标**悬浮按钮。点击它即可完成同样操作，再点击一次恢复原文（处于可恢复状态时图标右下角有一个白点）。如果 Codex 在后台，点击按钮会先把它切到前台并点击输入框位置。
+| 任务 | 模板 |
+| --- | --- |
+| 通用请求、代码实现、代码审查 | `task`、`coding`、`review` |
+| 故障诊断、需求规划、写作润色 | `debug`、`plan`、`writing` |
 
-优化完全在本机执行，不上传输入内容；快捷键只对 Codex Desktop 的 `ChatGPT` 窗口（以及 CLI 的 `codex` 窗口）生效，其他应用不会被修改。输入框为空时不会做任何改动。
-
-托盘图标右键菜单：**Edit templates**（编辑模板）、**Open log**（查看日志）、**Exit Prompt Lens**（退出）。出错时会以托盘气泡提示，并记录到 `%APPDATA%\PromptLens\companion.log`（日志不包含提示词内容）。
-
-### 自定义模板
-
-运行 `npm run companion:configure`（或托盘菜单 Edit templates）会打开 `%APPDATA%\PromptLens\templates.json`：
+例如，选择 `debug` 会提示助手区分现象与预期行为、给出复现步骤，并且仅在你要求修复时改代码。也可以像下面这样定义自己的模板。`language` 控制附加说明的语言，支持 `zh` 和 `en`，原文不会被翻译。
 
 ```json
 {
   "language": "zh",
-  "activeTemplate": "task",
-  "inputClickOffset": { "fromRight": 720, "fromBottom": 135 },
+  "activeTemplate": "release",
   "templates": {
-    "example": { "name": "示例自定义模板", "instruction": "在这里写下你希望助手遵循的要求" }
+    "release": { "instruction": "按用户可见变化、兼容性和升级步骤整理发布说明。只使用已提供的事实。" }
   }
 }
 ```
 
-- `language`：输出语言，`zh` 或 `en`。
-- `activeTemplate`：当前模板。内置 `task`、`coding`、`review`、`writing` 无需写在文件里即可使用。
-- `templates`：新增自定义模板（写 `instruction` 即可），或用同名条目覆盖内置模板。
-- `inputClickOffset`：Codex 在后台时，点击输入框的位置（相对窗口右下角）。
+## 兼容性与排查
 
-修改后保存即可，下一次优化时生效，无需重启。配置文件写错时 companion 会提示并临时使用内置模板，**不会删除或改写你的文件**。旧版本生成的配置可以继续使用。
+这是独立的 Windows 辅助工具。它通过 Windows 辅助功能接口识别聚焦的 ProseMirror 输入框，直接读写纯文本。桌面端不使用剪贴板。含文件引用、标签等富文本的草稿可能丢失格式。
 
-### 卸载
+- 图标只在支持的输入框获得焦点时显示。若无法识别工具栏，尝试快捷键。旧配置中的 `inputClickOffset` 已停用。
+- 若没有反应，请确认托盘应用正在运行，并通过 **Open log** 查看错误。Codex 更新可能改变控件结构。`npm run companion:selftest` 可检查本地优化引擎，`npm run companion:uitest` 可检查模拟草稿的按钮交互。
+- 配置格式有误时会临时使用内置模板，保留原文件。
 
-执行 `npm run companion:uninstall`：停止正在运行的 companion，移除自启动和桌面快捷方式，保留你的模板文件。
+## 网页面板
 
-### 故障排查
+在项目目录运行 `npm run dev`，打开 [本机面板](http://127.0.0.1:4173)。选择内置模板，输入草稿，按 `Ctrl+Enter` 或点击「立即优化」，再复制结果。浏览器仅记住模板和语言选择，面板独立于桌面配置。
 
-- 没有反应：确认 Codex 是当前前台窗口、光标在输入框内；查看托盘气泡或 `companion.log`。
-- 点击悬浮按钮优化了错误内容：先点一下 Codex 输入框再点按钮；或调整 `inputClickOffset`。
-- 提示快捷键被占用：关闭占用 `Ctrl+Alt+O` 或 `Ctrl+Alt+Z` 的工具后重新启动 companion；在此之前悬浮按钮仍可使用。
-- 提示找不到 Node.js：安装 Node.js 20+，确认 `node --version` 可用后重新登录。
-- 自检：`npm run companion:selftest`（不启动界面，不改动任何设置）。
-- 需要立即停止：托盘图标右键 → Exit Prompt Lens。
-
-## 路线图
-
-当前版本提供 Windows Codex companion、确定性的本地优化引擎和可独立预览的面板。
-
-## 开源协议
-
-本项目采用 MIT 协议，详见 [LICENSE](LICENSE)。安全问题请阅读 [SECURITY.md](SECURITY.md)。
+[MIT 许可](LICENSE) · [更新记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md)

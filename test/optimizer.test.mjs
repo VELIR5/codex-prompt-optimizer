@@ -4,6 +4,15 @@ import { optimizePrompt } from '../src/optimizer.mjs';
 
 test('returns empty for blank input', () => assert.equal(optimizePrompt('  '), ''));
 
+test('preserves the first indentation, trailing spaces and placeholders without nesting', () => {
+  const draft = '    return "{{name}}"  \n';
+  const result = optimizePrompt(draft, 'debug');
+  assert.ok(result.endsWith(draft));
+  assert.equal(optimizePrompt(result, 'debug'), result);
+  assert.match(result, /复现/);
+  assert.match(optimizePrompt(draft, 'plan', { language: 'en' }), /milestones/);
+});
+
 test('adds task structure and preserves request', () => {
   const result = optimizePrompt('帮我修 bug', 'coding');
   assert.match(result, /帮我修 bug/);

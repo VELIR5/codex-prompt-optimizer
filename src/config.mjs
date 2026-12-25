@@ -14,7 +14,6 @@ export const LEGACY_DEFAULT_INSTRUCTIONS = Object.freeze({
 export const DEFAULT_CONFIG = Object.freeze({
   language: 'zh',
   activeTemplate: 'task',
-  inputClickOffset: { fromRight: 720, fromBottom: 135 },
   templates: {
     example: {
       name: '示例自定义模板',
@@ -37,8 +36,8 @@ export function parseConfig(rawText) {
     const config = JSON.parse(text);
     if (!isObject(config)) return { config: null, warning: 'templates.json must contain a JSON object.' };
     return { config, warning: null };
-  } catch (error) {
-    return { config: null, warning: `templates.json is not valid JSON (${error.message}).` };
+  } catch {
+    return { config: null, warning: 'templates.json is not valid JSON.' };
   }
 }
 
@@ -52,7 +51,7 @@ export function resolveTemplate(config) {
 
   let language = 'zh';
   if (source.language === 'en') language = 'en';
-  else if (source.language !== undefined && source.language !== 'zh') warnings.push(`Unknown language "${source.language}", using "zh".`);
+  else if (source.language !== undefined && source.language !== 'zh') warnings.push('Unknown language, using "zh".');
 
   const templates = isObject(source.templates) ? source.templates : {};
   const name = typeof source.activeTemplate === 'string' && source.activeTemplate.trim() ? source.activeTemplate.trim() : 'task';
@@ -68,7 +67,7 @@ export function resolveTemplate(config) {
   if (builtin) return done({ name, template: name });
 
   warnings.push(entry === undefined
-    ? `Template "${name}" was not found, using "task".`
-    : `Template "${name}" has no instruction, using "task".`);
+    ? `Selected template was not found, using "task".`
+    : `Selected template has no instruction, using "task".`);
   return done({ name: 'task', template: 'task' });
 }

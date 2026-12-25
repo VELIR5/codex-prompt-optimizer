@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Anchor the gradient action to the focused Codex editor and show a distinct restore arrow.
+- Replace simulated clicks and clipboard transfers with Windows UI Automation and UTF-8 pipes. Older coordinate overrides are ignored.
+- Recheck the editor and draft before writing. Restore only an unchanged result in the same editor.
+- Add planning and debugging templates, preserve outer whitespace and avoid repeated wrappers.
+- Clear outdated browser results, remember the template and improve narrow layouts.
+- Add Windows UI checks and cross-platform continuous integration.
+
 ## 0.2.0 - 2026-10-03
 
 ### Fixed

@@ -1,11 +1,14 @@
 {
   "name": "codex-prompt-optimizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "repository": "github:VELIR5/codex-prompt-optimizer",
   "private": false,
   "description": "One-click prompt optimization for Codex input surfaces.",
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "check": "npm test && npm run format:check",
+    "companion:uitest": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -UiTest",
     "format:check": "node scripts/check-format.mjs",
     "dev": "node scripts/serve.mjs",
     "companion:install": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -Install",

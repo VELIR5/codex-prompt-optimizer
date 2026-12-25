@@ -9,6 +9,17 @@ import { fileURLToPath } from 'node:url';
 const cli = fileURLToPath(new URL('../scripts/optimize-cli.mjs', import.meta.url));
 const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 
+test('pipes large Unicode prompts without spilling configuration into diagnostics', () => withTempDir(async dir => {
+  const config = join(dir, 'templates.json');
+  await writeFile(config, 'private-template-content');
+  const input = '测试 ✦\n'.repeat(12000);
+  const result = spawnSync(process.execPath, [cli, '--input', '-', '--output', '-', '--config', config], { input, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const { text, warning } = JSON.parse(result.stdout);
+  assert.ok(text.endsWith(input));
+  assert.doesNotMatch(warning, /private-template/);
+}));
+
 async function withTempDir(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'prompt-lens-cli-'));
   try { await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); }

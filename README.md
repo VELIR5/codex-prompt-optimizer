@@ -1,83 +1,58 @@
 # Prompt Lens
 
-> One-click prompt optimization for Codex. Turn rough intent into clear, executable instructions before you send.
+**English** · [简体中文](README.zh-CN.md)
 
-Prompt Lens is a lightweight, privacy-first Codex companion. Choose a template, press **Optimize**, and get a structured prompt you can review and copy. Your text never leaves your machine.
+Click the sparkle beside the Codex composer on Windows to add instructions to your draft. Review, edit, or restore it before you send.
 
-## Features
+Local templates preserve your original wording, indentation and `{{placeholders}}`. Prompt Lens makes no model calls, reads no conversation history and never submits a message. Try the [browser panel](#browser-panel) for a standalone preview.
 
-- Task, coding, review, and writing templates, plus custom templates
-- Chinese / English UI and output toggle (remembered)
-- Keyboard shortcut: `Ctrl+Enter`
-- Code indentation is preserved, so you can paste snippets directly
-- No API key, server, telemetry, or cloud storage
+## Get started on Windows
 
-## Run locally
+With Git, Node.js 20+, Windows PowerShell 5.1 and Codex Desktop available, run these commands in PowerShell. There are no npm dependencies to install.
 
-```bash
+```powershell
 git clone https://github.com/VELIR5/codex-prompt-optimizer.git
 cd codex-prompt-optimizer
-npm test
-npm run format:check
-npm run dev
+npm run companion:install
 ```
 
-Open `http://127.0.0.1:4173` in a browser, or mount `src/` as a local Codex panel according to your host's extension API. For a Codex-like composer, call `observeComposer({ selector: 'textarea' })` from `src/host-adapter.mjs`; it watches dynamically-rendered inputs and adds an inline optimize/restore button. If you edit the optimized text, the button switches back to optimize instead of restoring over your edits. Optional settings: `template`, `language`, `buttonText`. The returned function stops observing and removes the buttons. React-controlled textareas and contenteditable editors are supported.
+The installer starts the tray app, creates a desktop shortcut and registers it for sign-in. Keep the project folder in place. Double-click **Prompt Lens** to start it manually or choose **Exit Prompt Lens** from the tray to quit.
 
-## One-click Codex Desktop workflow (Windows)
+1. Focus the Codex message box and type a plain-text draft such as “Find out why signing in redirects me to the home page.”
+2. Allow a moment for the gradient sparkle to appear beside the rightmost toolbar button. Click it or press `Ctrl+Alt+O`. On narrow screens the icon moves above the composer.
+3. Review the result. Click the curved arrow or press `Ctrl+Alt+Z` to restore. Editing the result invalidates the previous restore action.
 
-This companion does not modify Codex files.
+## Choose a template
 
-1. Install Node.js 20+ (the companion needs `node.exe` at runtime). No `npm install` is required; the project has no dependencies.
-2. Run `npm run companion:install` in PowerShell. It registers sign-in autostart, creates a desktop shortcut, and **starts the companion right away**; a Prompt Lens tray icon appears.
-3. Focus the Codex composer and press `Ctrl+Alt+O` to select, optimize, and paste the prompt back. Your clipboard is restored afterwards.
-4. Press `Ctrl+Alt+Z` to restore the previous text.
+Right-click the tray icon and choose **Edit templates**. Set `activeTemplate` in `%APPDATA%\PromptLens\templates.json`. Changes apply on the next optimization.
 
-Hotkeys only act on Codex Desktop's `ChatGPT` process (and the CLI `codex` process); other apps are not changed. An empty composer is never modified. Processing is local-only.
+| Task | Template |
+| --- | --- |
+| General, implementation, code review | `task`, `coding`, `review` |
+| Troubleshooting, planning, writing | `debug`, `plan`, `writing` |
 
-While Codex Desktop is open, a 32×32 **four-color triangle icon** floats near the lower-right of the Codex window. Click it to optimize; click it again to restore (a white dot marks the restorable state). If Codex is in the background, the button brings it to the front and clicks the composer area first.
-
-Right-click the tray icon for **Edit templates**, **Open log**, and **Exit Prompt Lens**. Errors are shown as tray balloons and written to `%APPDATA%\PromptLens\companion.log` (prompt text is never logged).
-
-### Custom templates
-
-Run `npm run companion:configure` (or use the tray menu) to open `%APPDATA%\PromptLens\templates.json`:
+For example, `debug` asks for observed and expected behavior, reproduction steps and code changes only when requested. You can also define a custom template. Set `language` to `en` or `zh` (default) for the added instructions. Your draft stays in its original language.
 
 ```json
 {
-  "language": "zh",
-  "activeTemplate": "task",
-  "inputClickOffset": { "fromRight": 720, "fromBottom": 135 },
+  "language": "en",
+  "activeTemplate": "release",
   "templates": {
-    "example": { "name": "My template", "instruction": "Describe what the assistant should do" }
+    "release": { "instruction": "Write release notes covering user-visible changes, compatibility and upgrade steps. Use only the supplied facts." }
   }
 }
 ```
 
-- `language`: output language, `zh` or `en`.
-- `activeTemplate`: the template to use. The built-ins `task`, `coding`, `review`, and `writing` are always available.
-- `templates`: add custom templates (an `instruction` is enough) or override a built-in by using its name.
-- `inputClickOffset`: where to click the composer (from the window's lower-right corner) when Codex is in the background.
+## Compatibility and troubleshooting
 
-Changes apply on the next optimization; no restart is needed. If the file is invalid, the companion warns you and temporarily uses the built-in templates. **It never deletes or rewrites your file.** Configs created by older versions keep working.
+The independent Windows companion uses Windows UI Automation to access the focused ProseMirror editor as plain text. It leaves the clipboard alone. Rich content such as mentions and file references may lose formatting.
 
-### Uninstall
+- Focus a supported editor to show the icon. If the toolbar cannot be identified, try the shortcut. The legacy `inputClickOffset` setting is ignored.
+- Check the tray and choose **Open log** for errors. Codex updates may change accessibility support. Run `npm run companion:selftest` for the local engine and `npm run companion:uitest` for button interactions with a simulated draft.
+- Invalid configuration falls back to built-ins and leaves your file intact.
 
-Run `npm run companion:uninstall` to stop the companion and remove autostart and the desktop shortcut. Your templates are kept.
+## Browser panel
 
-### Troubleshooting
+Run `npm run dev` in the project folder and open the [local panel](http://127.0.0.1:4173). Choose a built-in template, enter your draft, press `Ctrl+Enter` or click **Optimize**, then copy the result. The panel remembers only the language and template selection, independently of desktop settings.
 
-- No response: make sure Codex is the foreground window and the caret is in the composer; check the tray balloon or `companion.log`.
-- The floating button optimized the wrong text: click into the Codex composer first, or adjust `inputClickOffset`.
-- Hotkey conflict: close the application that owns `Ctrl+Alt+O` or `Ctrl+Alt+Z`, then restart the companion. The floating button keeps working in the meantime.
-- Node.js not found: install Node.js 20+, confirm `node --version` works, then sign in again.
-- Self-test: `npm run companion:selftest` (no UI, changes no settings).
-- Stop immediately: right-click the tray icon → Exit Prompt Lens.
-
-## Included in this release
-
-The current release includes the Windows Codex companion, deterministic local optimizer, and standalone preview panel.
-
-## License
-
-MIT. See [LICENSE](LICENSE). See [SECURITY.md](SECURITY.md) for responsible disclosure.
+[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

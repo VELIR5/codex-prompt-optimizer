@@ -1,5 +1,5 @@
 // Command-line bridge used by the Windows companion so it shares src/optimizer.mjs
-// with the panel. Text is exchanged through UTF-8 files to avoid console code-page issues.
+// with the panel. Text is exchanged through UTF-8 pipes to avoid console code-page issues.
 //
 //   node scripts/optimize-cli.mjs --input <file> --output <file> [--config <templates.json>]
 //   node scripts/optimize-cli.mjs --init-config <templates.json>
@@ -60,11 +60,20 @@ export async function main(argv) {
     console.log((await initConfig(args['init-config'])) ? 'created' : 'exists');
     return;
   }
-  if (!args.input || !args.output) throw new Error(USAGE);
-  const input = (await readFile(args.input, 'utf8')).replace(/^\uFEFF/, '');
+  const pipe = args.input === '-' && args.output === '-';
+  if (!args.input || !args.output || (!pipe && [args.input, args.output].includes('-'))) throw new Error(USAGE);
+  let input = '';
+  if (pipe) {
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) input += chunk;
+  } else {
+    input = (await readFile(args.input, 'utf8')).replace(/^\uFEFF/, '');
+  }
   const { template, instruction, language, warning } = await loadTemplate(args.config);
   const text = optimizePrompt(input, template, { language, instruction });
-  await writeFile(args.output, JSON.stringify({ text, warning }), 'utf8');
+  const output = JSON.stringify({ text, warning });
+  if (pipe) process.stdout.write(output);
+  else await writeFile(args.output, output, 'utf8');
 }
 
 const isMain = process.argv[1]

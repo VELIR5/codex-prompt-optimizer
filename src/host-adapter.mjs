@@ -1,7 +1,7 @@
 import { optimizePrompt } from './optimizer.mjs';
 
-const readText = (input) => (input.isContentEditable ? input.textContent ?? '' : input.value ?? '');
-const comparable = (value) => String(value ?? '').replace(/\r\n?/g, '\n').trim();
+const readText = (input) => (input.isContentEditable ? input.innerText ?? input.textContent ?? '' : input.value ?? '');
+const comparable = (value) => String(value ?? '').replace(/\r\n?/g, '\n');
 
 /**
  * Set a textarea/input value through the prototype setter. React (and similar
@@ -69,7 +69,7 @@ export function attachPromptLens({
   if (input.dataset.promptLensAttached === 'true') return () => {};
   input.dataset.promptLensAttached = 'true';
   const doc = input.ownerDocument ?? root;
-  const button = root.createElement('button');
+  const button = doc.createElement('button');
   button.type = 'button';
   button.className = 'prompt-lens-action';
 
@@ -137,7 +137,7 @@ export function observeComposer({ root = document, selector = 'textarea', ...opt
   const attached = new Map();
   const scan = () => {
     for (const [input, detach] of attached) {
-      if (input.isConnected === false) {
+      if (input.isConnected === false || root.contains?.(input) === false || input.matches?.(selector) === false) {
         detach();
         attached.delete(input);
       }
