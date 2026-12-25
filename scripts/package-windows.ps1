@@ -28,12 +28,12 @@ Copy-Item scripts/windows-companion.ps1,scripts/optimize-cli.mjs -Destination "$
 Copy-Item src/config.mjs,src/optimizer.mjs -Destination "$stage/src"
 $compiler = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $flags = @('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Windows.Forms.dll')
-& $compiler @flags "/out:$stage/Prompt Lens.exe" scripts/Launcher.cs
+& $compiler @flags "/out:$stage\Prompt Lens.exe" "$PSScriptRoot\Launcher.cs"
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
 $portable = "$dest/Prompt-Lens-Portable-x64.zip"
 $setup = "$dest/Prompt-Lens-Setup-x64.exe"
 Compress-Archive -Path "$stage/*" -DestinationPath $portable -Force
-& $compiler @flags /define:SETUP /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$portable,payload.zip" "/out:$setup" scripts/Launcher.cs
+& $compiler @flags /define:SETUP /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$portable,payload.zip" "/out:$setup" "$PSScriptRoot\Launcher.cs"
 if ($LASTEXITCODE) { throw 'Installer build failed' }
 $verify = Join-Path $work 'verify package'
 $check = Start-Process -FilePath $setup -ArgumentList ('--verify "' + $verify + '"') -WindowStyle Hidden -PassThru -Wait
