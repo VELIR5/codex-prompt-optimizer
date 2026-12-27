@@ -15,7 +15,9 @@ foreach ($path in $targets) {
   if (Test-Path -LiteralPath $path) { throw 'Requires a clean runner profile.' }
 }
 function Assert-NoAutostart {
-  if (Get-ItemPropertyValue -LiteralPath $runKey -Name PromptLens -ErrorAction SilentlyContinue) { throw 'Unexpected startup registration' }
+  if ((Test-Path -LiteralPath $runKey) -and ((Get-Item -LiteralPath $runKey).GetValueNames() -contains 'PromptLens')) {
+    throw 'Unexpected startup registration'
+  }
 }
 function Run-Checked([string]$File,[string]$Options) {
   $proc = Start-Process -FilePath $File -ArgumentList $Options -WindowStyle Hidden -PassThru -Wait
