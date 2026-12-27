@@ -1,0 +1,36 @@
+{
+  "format": "prompt-lens/v1",
+  "id": "engineering",
+  "name": "Engineering · 工程协作",
+  "version": "1.0.0",
+  "templates": [
+    {
+      "id": "triage",
+      "name": "缺陷分诊",
+      "nameEn": "Bug triage",
+      "instruction": "先写一条可以重复验证的失败路径，分列实际与预期结果。按证据强弱给出可能原因，每个原因只列一个能排除它的检查。缺少日志时指出需要的最小脱敏片段。若原文只问原因，先停在诊断。",
+      "instructionEn": "Describe one reproducible failure path and contrast actual and expected behavior. Rank causes by evidence and give one discriminating check per cause. Ask only for minimal redacted logs. Stop at diagnosis if the request asks why."
+    },
+    {
+      "id": "change",
+      "name": "变更评审",
+      "nameEn": "Change review",
+      "instruction": "检查变更对既有调用方、错误路径和数据兼容性的影响。按严重程度列出可以复现的问题，给出触发条件、影响、位置与验证方式。区分已确认缺陷和待验证猜测。没有问题时说明检查范围与未覆盖场景。",
+      "instructionEn": "Review impact on callers, error paths and stored data. Rank reproducible issues by severity with trigger, impact, location and verification. Separate confirmed defects from hypotheses. If none are found, describe coverage and gaps."
+    },
+    {
+      "id": "release",
+      "name": "上线决策",
+      "nameEn": "Release decision",
+      "instruction": "根据已提供的证据整理发布决策。分别说明用户可感知变化、兼容风险、验证结果、回退触发条件和回退步骤。缺失的证据写为待确认，不虚构审批、时间或指标。仅做评估，不执行发布。",
+      "instructionEn": "Prepare a release decision from supplied evidence. Cover user-visible changes, compatibility, verification, rollback triggers and recovery steps. Flag missing evidence without inventing approvals, dates or metrics. Assess only. Do not deploy."
+    },
+    {
+      "id": "handoff",
+      "name": "交接说明",
+      "nameEn": "Handoff",
+      "instruction": "面向接手同事，先说明当前可运行的状态，再列已验证事项、复现命令、剩余风险和下一步。保留原始路径及标识符。只引用已知证据，不猜负责人和日期。",
+      "instructionEn": "Write for the next maintainer. Lead with what works, then list verified results, reproduction commands, remaining risks and next steps. Preserve paths and identifiers. Never guess owners or dates."
+    }
+  ]
+}

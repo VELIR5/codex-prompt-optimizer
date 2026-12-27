@@ -115,6 +115,8 @@ function Stop-OtherInstances {
   return $others.Count
 }
 
+. (Join-Path $PSScriptRoot 'tray.ps1')
+
 # ---------------------------------------------------------------- command modes
 
 if ($SelfTest) {
@@ -269,6 +271,16 @@ function Get-Composer {
       $editor.Current.IsPassword -or $editor.Current.IsOffscreen -or !$editor.Current.HasKeyboardFocus) { return }
   $parent = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($editor)
   if (!$parent) { return }
+  # Reject unrelated web editors in embedded browser panes.
+  $send = $null
+  foreach ($control in $parent.FindAll([Windows.Automation.TreeScope]::Descendants,
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))) {
+    if ($control.Current.ClassName -match 'size-token-button-composer' -and !$control.Current.IsOffscreen) {
+      $rect = $control.Current.BoundingRectangle
+      if (!$rect.IsEmpty -and (!$send -or $rect.Right -gt $send.Right)) { $send = $rect }
+    }
+  }
+  if (!$send) { return }
   $box = $editor.Current.BoundingRectangle
   $bounds = $parent.Current.BoundingRectangle
   if ($box.IsEmpty -or $bounds.IsEmpty -or $bounds.Bottom -le $box.Bottom) { return }
@@ -279,21 +291,13 @@ function Get-Composer {
     Value = $pattern
     Bounds = $bounds
     Box = $box
-    Parent = $parent
+    Send = $send
   }
 }
 
 function Get-Anchor($target) {
-  $condition = [Windows.Automation.PropertyCondition]::new(
-    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-  $buttons = $target.Parent.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
-  $last = $null
-  foreach ($item in $buttons) {
-    $rect = $item.Current.BoundingRectangle
-    if (!$rect.IsEmpty -and $rect.Top -ge $target.Box.Bottom -and $rect.Right -le $target.Bounds.Right + 1 -and
-        (!$last -or $rect.Right -gt $last.Right)) { $last = $rect }
-  }
-  if (!$last -or $last.Right -lt $target.Box.Right - 16) { return }
+  $last = $target.Send
+  if (!$last -or $last.Top -lt $target.Box.Bottom -or $last.Right -lt $target.Box.Right - 16) { return }
   $size = [int][Math]::Min(48.0, [Math]::Max(22.0, $last.Height * 0.78))
   $left = [int]($last.Right + $last.Height * 0.24)
   $top = [int]($last.Top + ($last.Height - $size) / 2)
@@ -302,7 +306,8 @@ function Get-Anchor($target) {
     $left = [int]($last.Right - $size)
     $top = [int]($target.Bounds.Top - $size - 4)
   }
-  return [Drawing.Rectangle]::new($left,$top,$size,$size)
+  $anchor = [Drawing.Rectangle]::new($left,$top,$size,$size)
+  if ($screen.Contains($anchor)) { return $anchor }
 }
 
 function Set-RestoreState($original, $optimized, $key) {
@@ -310,22 +315,27 @@ function Set-RestoreState($original, $optimized, $key) {
   $script:lastOptimized = $optimized
   $script:restoreKey = $key
   if ($script:button) {
-    $script:button.AccessibleName = if ($original) { 'Restore original prompt' } else { 'Optimize prompt' }
+    $script:button.AccessibleName = if ($original) { $labels.back } else { $labels.star }
     $script:button.Invalidate()
   }
 }
 
 function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$Mode) {
-  if ($script:busy) { return }
+  if ($script:busy -or $script:paused) { return }
   $script:busy = $true
   try {
     $target = Get-Composer
     if (!$target -or ($Mode -eq 'Toggle' -and $target.Key -cne $script:activeKey)) { return }
     $text = $target.Value.Current.Value
-    if ([string]::IsNullOrWhiteSpace($text)) { Set-RestoreState $null $null $null; return }
-    $undo = $script:previous -and $target.Key -ceq $script:restoreKey -and $text -ceq $script:lastOptimized
+    if ([string]::IsNullOrWhiteSpace($text)) {
+      Set-RestoreState $null $null $null
+      Show-Notice $labels.empty
+      return
+    }
+    if ($text.Contains([char]0xFFFC)) { Show-Notice $labels.rich 'Warning'; return }
+    $undo = $script:previous -and $target.Key -ceq $script:restoreKey -and [string]::Equals($text, $script:lastOptimized, [StringComparison]::Ordinal)
     if ($Mode -eq 'Restore' -and !$undo) {
-      Show-Notice 'No matching draft to restore. Your current edits were kept.'
+      Show-Notice $labels.undo
       return
     }
     if ($undo) {
@@ -333,13 +343,13 @@ function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$
       $next = $script:previous
     } else {
       $result = Get-OptimizedText $text
-      if ($result.warning) { Show-Notice $result.warning 'Warning' }
+      if ($result.warning) { Show-Notice $labels.warning 'Warning' }
       $next = $result.text
     }
-    if (!$next -or $text -ceq $next) { return }
+    if (!$next -or [string]::Equals($text,$next,[StringComparison]::Ordinal)) { Show-Notice $labels.unchanged; return }
     $current = Get-Composer
-    if (!$current -or $target.Key -cne $current.Key -or $text -cne $current.Value.Current.Value) {
-      Show-Notice 'Focus or draft changed. Try again.' 'Warning'
+    if (!$current -or $target.Key -cne $current.Key -or ![string]::Equals($text, $current.Value.Current.Value, [StringComparison]::Ordinal)) {
+      Show-Notice $labels.changed 'Warning'
       return
     }
     $current.Value.SetValue($next)
@@ -352,13 +362,13 @@ function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$
       $matched = [string]::Equals(($actual -replace "\r\n?", "`n"), $expected, [StringComparison]::Ordinal)
     } until ($matched -or [DateTime]::UtcNow -ge $deadline)
     if (!$matched) {
-      Show-Notice 'Could not verify the change. Check the draft before sending.' 'Warning'
+      Show-Notice $labels.verify 'Warning'
       return
     }
     if ($undo) { Set-RestoreState $null $null $null }
     else { Set-RestoreState $text $actual $target.Key }
   } catch {
-    Show-Notice 'Could not update the focused editor. Check Node.js and the Codex input box.' 'Error'
+    Show-Notice $labels.error 'Error'
   } finally { $script:busy = $false }
 }
 
@@ -408,14 +418,15 @@ try {
     $script:tray.Icon = New-PromptLensIcon
     $script:tray.Text = 'Prompt Lens (Ctrl+Alt+O / Ctrl+Alt+Z)'
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
-    [void]$menu.Items.Add('Edit templates', $null, { try { Initialize-Config; Start-Process notepad.exe -ArgumentList ('"' + $ConfigPath + '"') } catch { Show-Notice $_.Exception.Message 'Error' } })
-    [void]$menu.Items.Add('Open log', $null, { try { if (Test-Path -LiteralPath $logPath) { Start-Process notepad.exe -ArgumentList ('"' + $logPath + '"') } else { Show-Notice 'No log entries yet.' } } catch { } })
-    [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-    [void]$menu.Items.Add('Exit Prompt Lens', $null, { [Windows.Forms.Application]::ExitThread() })
+    $menu.Add_Opening({ param($sender,$evt)
+      Set-LensMenu $sender
+      $evt.Cancel = $false
+    })
+    [void]$menu.Items.Add('Prompt Lens')
     $script:tray.ContextMenuStrip = $menu
     $script:tray.Visible = $true
 
-    try { Initialize-Config } catch { Show-Notice $_.Exception.Message 'Error' }
+    try { Initialize-Config; Update-Labels | Out-Null } catch { Show-Notice $labels.failure 'Error' }
   }
 
   $form = New-Object PromptLensOverlay
@@ -433,6 +444,7 @@ try {
   })
   $form.Add_MouseClick({ param($control,$click)
     if ($click.Button -eq 'Left') { Invoke-PromptLens Toggle }
+    elseif ($click.Button -eq 'Right' -and $menu) { $menu.Show([Windows.Forms.Cursor]::Position) }
   })
   $form.Add_Hotkey({ param($control,$eventArgs)
     if ($eventArgs.Id -eq 1) { Invoke-PromptLens Optimize } else { Invoke-PromptLens Restore }
@@ -463,6 +475,41 @@ try {
     $edited = $script:fixture.Current.Value
     Invoke-PromptLens Restore
     if ($script:fixture.Current.Value -cne $edited) { throw 'Lost a manual edit.' }
+    $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('lens-team-' + [guid]::NewGuid().ToString('N'))
+    $script:teamDir = $fixtureRoot
+    $ConfigPath = Join-Path $fixtureRoot 'templates.json'
+    $testMenu = New-Object Windows.Forms.ContextMenuStrip
+    try {
+      Initialize-Config
+      $packPath = Join-Path $app 'packs/engineering.json'
+      $probe = Invoke-TeamAction @('preview',$packPath)
+      if (!$probe.sha256 -or $probe.rows.Count -ne 4) { throw 'Preview failed' }
+      $review = New-PackReview $probe
+      $check = $review.Controls | Where-Object { $_ -is [Windows.Forms.CheckBox] }
+      if (!$check -or $check.Tag.Enabled) { throw 'Confirmation must be explicit' }
+      $check.Checked = $true
+      if (!$check.Tag.Enabled) { throw 'Confirmation not enabled' }
+      $review.Dispose()
+      Invoke-TeamAction @('apply',$packPath,'--sha256',$probe.sha256,'--revision',$probe.revision) | Out-Null
+      Set-LensMenu $testMenu
+      $choice = $testMenu.Items[0].DropDownItems | Where-Object { $_.Tag.Key -eq 'team/triage' }
+      if (!$choice) { throw 'Missing team template' }
+      $choice.PerformClick()
+      Set-LensMenu $testMenu
+      $english = $testMenu.Items[1].DropDownItems | Where-Object { $_.Tag.Key -eq 'en' }
+      $english.PerformClick()
+      if ((Get-OptimizedText 'sample').text -notmatch 'reproducible failure') { throw 'Team selection failed' }
+      Invoke-TeamAction @('rollback') | Out-Null
+      if ((Invoke-TeamAction @('status')).current.id) { throw 'Rollback failed' }
+      Write-Host 'Review, menu, language, activation and rollback passed.'
+    } finally {
+      $testMenu.Dispose()
+      foreach ($name in 'templates.json','team-state.json') {
+        $file = Join-Path $fixtureRoot $name
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+      }
+      if (Test-Path -LiteralPath $fixtureRoot) { [IO.Directory]::Delete($fixtureRoot) }
+    }
     Write-Host 'Icon, click, restore and manual edit checks passed.'
     return
   }
@@ -475,7 +522,7 @@ try {
       $script:hotkeyRestore = [PromptLensNative]::RegisterHotKey($form.Handle, 2, 0x4003, 0x5A)
       if ((!$script:hotkeyOptimize -or !$script:hotkeyRestore) -and !$script:warned) {
         $script:warned = $true
-        Show-Notice 'Shortcut conflict. Use the floating button.' 'Warning'
+        Show-Notice $labels.hotkey 'Warning'
       }
     } else {
       if ($script:hotkeyOptimize) { [void][PromptLensNative]::UnregisterHotKey($form.Handle, 1) }
@@ -489,10 +536,15 @@ try {
   $timer.Add_Tick({
     if ($script:busy) { return }
     try {
-      $target = Get-Composer
+      $target = if (!$script:paused) { Get-Composer }
       Set-Shortcuts ([bool]$target)
-      if (!$target) { $form.Hide(); $script:activeKey = $null; return }
-      if ($script:previous -and ($script:restoreKey -cne $target.Key -or $target.Value.Current.Value -cne $script:lastOptimized)) {
+      if (!$target) {
+        $form.Hide()
+        $script:activeKey = $null
+        if ($script:previous) { Set-RestoreState $null $null $null }
+        return
+      }
+      if ($script:previous -and ($script:restoreKey -cne $target.Key -or ![string]::Equals($target.Value.Current.Value,$script:lastOptimized,[StringComparison]::Ordinal))) {
         Set-RestoreState $null $null $null
       }
       $anchor = Get-Anchor $target

@@ -1,176 +1,320 @@
-import { optimizePrompt, TEMPLATES } from './optimizer.mjs';
+import { optimizePrompt, TEMPLATES, matchTemplate } from './optimizer.mjs';
+import { PACK_FORMAT, MAX_PACK_BYTES, parsePack, validatePack, serializePack } from './pack.mjs';
+import { messages } from './messages.mjs';
+import engineering from '../packs/engineering.json' with { type: 'json' };
+import service from '../packs/service.json' with { type: 'json' };
 
-const STRINGS = {
-  zh: {
-    tagline: 'Codex 提示词优化器',
-    title: '让每一次输入<br><em>更接近正确答案</em>',
-    intro: '在发送前，把自然语言变成结构清晰、可执行的 Codex 指令。',
-    templateLabel: '优化模板',
-    placeholder: '例如：帮我修复登录 bug，最好加上测试…',
-    optimize: '✦ 立即优化 <kbd>Ctrl ↵</kbd>',
-    resultTitle: '可以发送了',
-    back: '↶ 返回编辑',
-    copy: '复制优化结果',
-    copied: '已复制',
-    copyFailed: '复制失败，已选中文本，请按 Ctrl+C',
-    privacy: '本地处理 · 不上传你的内容',
-    langToggle: '中 / EN',
-    count: (n) => `${n} 字符`,
-  },
-  en: {
-    tagline: 'Codex prompt optimizer',
-    title: 'Make every prompt<br><em>closer to the right answer</em>',
-    intro: 'Turn natural language into clear, executable Codex instructions before you send.',
-    templateLabel: 'Template',
-    placeholder: 'e.g. Fix the login bug and add tests…',
-    optimize: '✦ Optimize <kbd>Ctrl ↵</kbd>',
-    resultTitle: 'Ready to send',
-    back: '↶ Back to edit',
-    copy: 'Copy optimized prompt',
-    copied: 'Copied',
-    copyFailed: 'Copy failed: text selected, press Ctrl+C',
-    privacy: 'Processed locally · nothing is uploaded',
-    langToggle: 'EN / 中',
-    count: (n) => `${n} characters`,
-  },
-};
-
-const LANGUAGE_KEY = 'prompt-lens-language';
 const $ = (id) => document.getElementById(id);
-const input = $('input');
+const draft = $('input');
 const output = $('output');
-const result = $('result');
-const copyButton = $('copy');
-const templateSelect = $('template');
-let language = readStoredLanguage();
-let copyTimer;
-let revision = 0;
-for (const key of Object.keys(TEMPLATES)) templateSelect.add(new Option('', key));
-try {
-  const saved = localStorage.getItem('prompt-lens-template');
-  if (Object.hasOwn(TEMPLATES, saved)) templateSelect.value = saved;
-} catch {
-  /* Storage is optional. */
-}
-
-function resetResult() {
-  revision++;
-  clearTimeout(copyTimer);
-  copyButton.textContent = t('copy');
-  output.textContent = '';
-  result.classList.add('hidden');
-}
-
-function readStoredLanguage() {
+function read(key) {
   try {
-    return localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'zh';
+    return localStorage.getItem('prompt-lens-' + key);
   } catch {
-    return 'zh';
+    return null;
   }
 }
-
-const t = (key) => STRINGS[language][key];
-const resultVisible = () => !result.classList.contains('hidden');
-
-function updateCount() {
-  $('count').textContent = t('count')(input.value.length);
+function save(key, value) {
+  try {
+    localStorage.setItem('prompt-lens-' + key, value);
+  } catch {
+    /* Optional. */
+  }
 }
-
+let lang = read('language') === 'en' ? 'en' : 'zh';
+const t = (key) => messages[lang][key];
+let active = Object.hasOwn(TEMPLATES, read('template')) ? read('template') : 'task';
+let revision = 0;
+let dirty = false;
+let editing = 0;
+const newEntry = (n) => ({ id: 'template-' + n, name: t('entryDefault') + ' ' + n, instruction: '' });
+const newPack = () => ({
+  format: PACK_FORMAT,
+  id: 'my-team',
+  name: t('packDefault'),
+  version: '1.0.0',
+  templates: [newEntry(1)],
+});
+let pack = newPack();
+let team = null;
+const displayName = (entry) => (lang === 'en' && entry.nameEn) || entry.name;
+const builtIn = (key) => (lang === 'en' ? TEMPLATES[key].en : TEMPLATES[key].label);
+const builtInGuide = (key) => (lang === 'en' ? TEMPLATES[key].promptEn : TEMPLATES[key].prompt);
+function teamTemplate() {
+  return team?.templates.find((e) => 'team/' + e.id === active);
+}
+function reset() {
+  revision++;
+  $('result').hidden = true;
+  $('feedback').textContent = '';
+  output.replaceChildren();
+  $('count').textContent = draft.value.length + t('characters');
+  $('sample').hidden = !!draft.value;
+  const entry = teamTemplate();
+  $('selection').textContent = entry ? displayName(entry) : builtIn(active);
+  $('guide').textContent = entry
+    ? (lang === 'en' && entry.instructionEn) || entry.instruction
+    : active === 'auto'
+      ? t('auto')
+      : builtInGuide(active);
+}
 function run() {
-  const value = optimizePrompt(input.value, templateSelect.value, { language });
-  resetResult();
-  if (!value) {
-    input.focus();
+  reset();
+  if (!draft.value.trim()) {
+    draft.focus();
+    $('feedback').textContent = t('empty');
     return;
   }
-  output.textContent = value;
-  result.classList.remove('hidden');
-}
-
-function applyLanguage() {
-  document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
-  document.querySelectorAll('[data-i18n]').forEach((element) => {
-    element.textContent = t(element.dataset.i18n);
+  const entry = teamTemplate();
+  const value = optimizePrompt(draft.value, active, {
+    language: lang,
+    instruction: entry && $('guide').textContent,
   });
-  // Only static strings from STRINGS are used here, never user input.
-  document.querySelectorAll('[data-i18n-html]').forEach((element) => {
-    element.innerHTML = t(element.dataset.i18nHtml);
-  });
-  for (const option of templateSelect.options) {
-    const template = TEMPLATES[option.value];
-    if (template) option.textContent = language === 'en' ? template.en : template.label;
+  if (active === 'auto') $('selection').textContent = builtIn(matchTemplate(draft.value));
+  const extra = value.slice(0, value.length - draft.value.length);
+  if (extra) {
+    const mark = document.createElement('mark');
+    mark.textContent = extra;
+    output.append(mark);
   }
-  input.setAttribute('aria-label', language === 'en' ? 'Draft' : '提示词草稿');
-  input.placeholder = t('placeholder');
-  $('lang').textContent = t('langToggle');
-  copyButton.textContent = t('copy');
-  updateCount();
-  if (resultVisible()) run();
+  output.append(document.createTextNode(draft.value));
+  $('guide').textContent = extra ? t('added') : t('wrapped');
+  $('result').hidden = false;
 }
-
-function selectOutput() {
-  const range = document.createRange();
-  range.selectNodeContents(output);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
+function choice(text, selected, listener) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'choice';
+  el.textContent = text;
+  el.setAttribute('aria-pressed', String(selected));
+  el.addEventListener('click', listener);
+  return el;
 }
-
-async function copyResult() {
-  clearTimeout(copyTimer);
-  const attempt = ++revision;
-  let copied = false;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(output.textContent);
-      copied = true;
+function library() {
+  const container = $('library');
+  container.replaceChildren();
+  const q = $('search').value.toLowerCase().trim();
+  function group(label, items) {
+    const matches = items.filter(([key, name]) => (key + ' ' + name).toLowerCase().includes(q));
+    if (!matches.length) return;
+    const title = document.createElement('small');
+    title.textContent = label;
+    container.append(title);
+    for (const [key, name] of matches) {
+      const button = choice(name, key === active, () => {
+        active = key;
+        if (!teamTemplate()) save('template', key);
+        const rendered = !$('result').hidden;
+        library();
+        document.querySelector('#library [aria-pressed=true]')?.focus({ preventScroll: true });
+        if (rendered) run();
+        else reset();
+      });
+      container.append(button);
     }
-  } catch {
-    copied = false;
   }
-  if (attempt !== revision) return;
-  if (!copied) selectOutput();
-  copyButton.textContent = copied ? t('copied') : t('copyFailed');
-  copyTimer = setTimeout(
-    () => {
-      copyButton.textContent = t('copy');
-    },
-    copied ? 1400 : 3000,
+  if (team)
+    group(
+      team.name,
+      team.templates.map((e) => ['team/' + e.id, displayName(e)]),
+    );
+  group(
+    t('builtin'),
+    Object.keys(TEMPLATES).map((key) => [key, builtIn(key)]),
   );
+  if (!container.childElementCount) container.textContent = t('none');
 }
-
-input.addEventListener('input', () => {
-  updateCount();
-  resetResult();
-});
-input.addEventListener('keydown', (event) => {
-  if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-    event.preventDefault();
+function screen(name) {
+  for (const id of ['lab', 'packs']) {
+    $(id).hidden = id !== name;
+    $(id === 'lab' ? 'lab-nav' : 'pack-nav').setAttribute('aria-pressed', String(id === name));
+  }
+}
+function renderLanguage() {
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.querySelectorAll('[data-t]').forEach((el) => {
+    el.textContent = t(el.dataset.t);
+  });
+  document.querySelectorAll('[data-placeholder]').forEach((el) => {
+    el.placeholder = t(el.dataset.placeholder);
+  });
+  $('lang').textContent = lang === 'en' ? '简体中文' : 'English';
+  $('pack-status').textContent = t('tip') + ' ' + t('private');
+  library();
+  if ($('result').hidden) reset();
+  else run();
+}
+async function copy() {
+  const id = ++revision;
+  try {
+    await navigator.clipboard.writeText(output.textContent);
+    if (revision === id) $('feedback').textContent = t('copied');
+  } catch {
+    if (revision !== id) return;
+    const range = document.createRange();
+    range.selectNodeContents(output);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    $('feedback').textContent = t('copyFailed');
+  }
+}
+$('copy').onclick = copy;
+$('optimize').onclick = run;
+$('sample').onclick = () => {
+  draft.value = t('demo');
+  reset();
+  draft.focus();
+};
+$('search').oninput = library;
+$('back').onclick = () => {
+  reset();
+  draft.focus();
+};
+$('lab-nav').onclick = () => screen('lab');
+$('pack-nav').onclick = () => screen('packs');
+$('lang').onclick = () => {
+  lang = lang === 'en' ? 'zh' : 'en';
+  save('language', lang);
+  renderLanguage();
+};
+draft.oninput = reset;
+draft.onkeydown = (e) => {
+  if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
     run();
   }
-});
-$('optimize').addEventListener('click', run);
-templateSelect.addEventListener('change', () => {
-  try {
-    localStorage.setItem('prompt-lens-template', templateSelect.value);
-  } catch {
-    /* optional */
-  }
-  if (resultVisible()) run();
-});
-$('back').addEventListener('click', () => {
-  resetResult();
-  input.focus();
-});
-copyButton.addEventListener('click', copyResult);
-$('lang').addEventListener('click', () => {
-  language = language === 'en' ? 'zh' : 'en';
-  try {
-    localStorage.setItem(LANGUAGE_KEY, language);
-  } catch {
-    /* storage may be unavailable */
-  }
-  applyLanguage();
-});
+};
 
-applyLanguage();
+const packFields = { 'pack-name': 'name', 'pack-id': 'id', version: 'version' };
+const templateFields = {
+  name: 'name',
+  key: 'id',
+  instruction: 'instruction',
+  'name-en': 'nameEn',
+  'instruction-en': 'instructionEn',
+};
+function showList() {
+  $('pack-items').replaceChildren(
+    ...pack.templates.map((entry, i) =>
+      choice(entry.name || entry.id || '…', editing === i, () => {
+        editing = i;
+        showEditor();
+      }),
+    ),
+  );
+  $('remove').disabled = pack.templates.length === 1;
+}
+function showEditor() {
+  for (const [id, key] of Object.entries(packFields)) $(id).value = pack[key];
+  for (const [id, key] of Object.entries(templateFields))
+    $(id).value = pack.templates[editing][key] || '';
+  $('translation').open = !!(pack.templates[editing].nameEn || pack.templates[editing].instructionEn);
+  showList();
+}
+function changed() {
+  dirty = true;
+  $('pack-status').textContent = t('tip') + ' ' + t('private');
+  if (team) {
+    if (teamTemplate()) {
+      active = 'task';
+      reset();
+    }
+    team = null;
+    library();
+  }
+}
+for (const [id, key] of Object.entries({ ...packFields, ...templateFields })) {
+  $(id).oninput = (e) => {
+    const field = Object.hasOwn(packFields, id) ? pack : pack.templates[editing];
+    if (!e.target.value && key.endsWith('En')) delete field[key];
+    else field[key] = e.target.value;
+    changed();
+    if (id === 'name' || id === 'key') showList();
+  };
+}
+function replacePack(next) {
+  if (dirty && !window.confirm(t('replace'))) return;
+  pack = structuredClone(next);
+  editing = 0;
+  changed();
+  dirty = false;
+  showEditor();
+  $('pack-status').textContent = t('loaded') + ' ' + t('private');
+}
+$('new').onclick = () => replacePack(newPack());
+$('engineering').onclick = () => replacePack(engineering);
+$('service').onclick = () => replacePack(service);
+$('open').onclick = () => $('file').click();
+function failure(error) {
+  $('pack-status').textContent = t('invalid') + ' ' + error.message;
+}
+$('file').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+  try {
+    if (file.size > MAX_PACK_BYTES) throw new Error('Max 256 KiB.');
+    const bytes = await file.arrayBuffer();
+    replacePack(parsePack(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+  } catch (error) {
+    failure(error);
+  }
+};
+$('add').onclick = () => {
+  if (pack.templates.length >= 50) {
+    $('pack-status').textContent = t('limit');
+    return;
+  }
+  let n = 1;
+  while (pack.templates.some((e) => e.id === 'template-' + n)) n++;
+  pack.templates.push(newEntry(n));
+  editing = pack.templates.length - 1;
+  changed();
+  showEditor();
+  $('name').select();
+};
+$('remove').onclick = () => {
+  if (pack.templates.length === 1 || !window.confirm(t('delete'))) return;
+  pack.templates.splice(editing, 1);
+  editing = Math.min(editing, pack.templates.length - 1);
+  changed();
+  showEditor();
+};
+$('try').onclick = () => {
+  try {
+    team = validatePack(pack);
+    active = 'team/' + team.templates[editing].id;
+    $('search').value = '';
+    library();
+    reset();
+    screen('lab');
+    if (draft.value.trim()) run();
+    draft.focus();
+  } catch (error) {
+    failure(error);
+  }
+};
+$('export').onclick = () => {
+  try {
+    const valid = validatePack(pack);
+    const url = URL.createObjectURL(new Blob([serializePack(valid)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = valid.id + '-' + valid.version + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    dirty = false;
+    $('pack-status').textContent = t('exported');
+  } catch (error) {
+    failure(error);
+  }
+};
+window.addEventListener('beforeunload', (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+renderLanguage();
+showEditor();

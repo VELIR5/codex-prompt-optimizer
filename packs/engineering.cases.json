@@ -1,0 +1,88 @@
+[
+  {
+    "id": "triage-zh",
+    "template": "triage",
+    "language": "zh",
+    "draft": "为什么测试环境登录后返回首页？只查原因，别改代码。\n{{redirectUrl}}",
+    "includes": [
+      "失败路径",
+      "脱敏",
+      "停在诊断"
+    ],
+    "excludes": [
+      "直接上线"
+    ]
+  },
+  {
+    "id": "triage-en",
+    "template": "triage",
+    "language": "en",
+    "draft": "Why does sign-in redirect? Keep {{id}} unchanged.",
+    "includes": [
+      "reproducible failure",
+      "redacted",
+      "diagnosis"
+    ]
+  },
+  {
+    "id": "change-zh",
+    "template": "change",
+    "language": "zh",
+    "draft": "检查兼容性\n    def greet():\n        return \"你好\"  ",
+    "includes": [
+      "严重程度",
+      "兼容性",
+      "未覆盖"
+    ]
+  },
+  {
+    "id": "change-en",
+    "template": "change",
+    "language": "en",
+    "draft": "Review `src/数据库.ts` for compatibility.",
+    "includes": [
+      "stored data",
+      "coverage"
+    ]
+  },
+  {
+    "id": "release-zh",
+    "template": "release",
+    "language": "zh",
+    "draft": "评估 2.1.4，不能发布",
+    "includes": [
+      "回退触发条件",
+      "不执行发布"
+    ]
+  },
+  {
+    "id": "release-en",
+    "template": "release",
+    "language": "en",
+    "draft": "Assess v2.1.4",
+    "includes": [
+      "rollback",
+      "Do not deploy"
+    ]
+  },
+  {
+    "id": "handoff-zh",
+    "template": "handoff",
+    "language": "zh",
+    "draft": "总结 C:\\demo\\项目，并包含 {{author}}",
+    "includes": [
+      "复现命令",
+      "风险"
+    ]
+  },
+  {
+    "id": "handoff-en",
+    "template": "handoff",
+    "language": "en",
+    "draft": "Handoff 🚀",
+    "includes": [
+      "verified results",
+      "paths"
+    ]
+  }
+]

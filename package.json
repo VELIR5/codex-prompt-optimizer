@@ -1,9 +1,9 @@
 {
   "name": "codex-prompt-optimizer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "repository": "github:VELIR5/codex-prompt-optimizer",
   "private": false,
-  "description": "One-click prompt optimization for Codex input surfaces.",
+  "description": "Local Codex draft tools and versioned team template packs for Windows.",
   "type": "module",
   "scripts": {
     "test": "node --test",
@@ -11,11 +11,15 @@
     "companion:uitest": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -UiTest",
     "format:check": "node scripts/check-format.mjs",
     "dev": "node scripts/serve.mjs",
+    "pack": "node scripts/team.mjs",
+    "studio:build": "node scripts/build-studio.mjs",
+    "studio:test": "npm run studio:build && node scripts/studio-smoke.mjs",
     "companion:install": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -Install",
     "companion:configure": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -Configure",
     "companion:uninstall": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -Uninstall",
     "companion:selftest": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -SelfTest"
   },
   "license": "MIT",
+  "devDependencies": { "esbuild": "0.28.2", "playwright-core":"1.66.1" },
   "engines": { "node": ">=20" }
 }

@@ -14,10 +14,15 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
       - run: npm run check
+      - if: matrix.node == 24
+        run: npm run studio:test
       - if: runner.os == 'Windows'
         run: npm run companion:selftest
       - if: runner.os == 'Windows'
         run: npm run companion:uitest
       - if: runner.os == 'Windows' && matrix.node == 24
         run: ./scripts/package-windows.ps1
+      - if: runner.os == 'Windows' && matrix.node == 24
+        run: ./scripts/installer-smoke.ps1

@@ -16,10 +16,13 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag does not match package.json' }
+      - run: npm ci --ignore-scripts
       - run: npm run check
+      - run: npm run studio:test
       - run: ./scripts/package-windows.ps1
+      - run: ./scripts/installer-smoke.ps1
       - name: Publish tested files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME --verify-tag --title "Prompt Lens $env:GITHUB_REF_NAME" --notes-file RELEASE.md output/dist/Prompt-Lens-Setup-x64.exe output/dist/Prompt-Lens-Portable-x64.zip output/dist/SHA256SUMS.txt
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "Prompt Lens $env:GITHUB_REF_NAME" --notes-file RELEASE.md output/dist/Prompt-Lens-Setup-x64.exe output/dist/Prompt-Lens-Portable-x64.zip output/dist/Prompt-Lens-Studio.html output/dist/SHA256SUMS.txt

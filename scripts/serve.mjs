@@ -4,7 +4,12 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../src/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+};
 
 /**
  * Map a request URL to a file inside rootDir, or null when the path is malformed
@@ -25,8 +30,27 @@ export function resolveRequestPath(url, rootDir = ROOT) {
 }
 
 export function startServer(port = Number(process.env.PORT ?? 4173)) {
-  return createServer(async (request, response) => {
-    const file = resolveRequestPath(request.url);
+  const server = createServer(async (request, response) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    if (
+      !['localhost', '127.0.0.1'].some(
+        (host) => request.headers.host === host + ':' + server.address().port,
+      )
+    ) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const sample = /^\/packs\/(engineering|service)\.json$/.exec(request.url);
+    const file = sample
+      ? resolve(ROOT, '../packs', sample[1] + '.json')
+      : resolveRequestPath(request.url);
     if (!file) {
       response.writeHead(404);
       response.end('Not found');
@@ -34,15 +58,23 @@ export function startServer(port = Number(process.env.PORT ?? 4173)) {
     }
     try {
       const body = await readFile(file);
-      response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(200, {
+        'Content-Type': sample
+          ? 'application/json'
+          : (TYPES[extname(file)] ?? 'application/octet-stream'),
+      });
       response.end(body);
     } catch {
       response.writeHead(404);
       response.end('Not found');
     }
-  }).listen(port, '127.0.0.1', () => console.log(`Prompt Lens listening on http://127.0.0.1:${port}`));
+  });
+  return server.listen(port, '127.0.0.1', () =>
+    console.log(`Prompt Lens listening on http://127.0.0.1:${server.address().port}`),
+  );
 }
 
-const isMain = process.argv[1]
-  && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+const isMain =
+  process.argv[1] &&
+  resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (isMain) startServer();

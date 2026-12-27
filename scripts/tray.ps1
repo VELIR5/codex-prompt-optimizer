@@ -1,0 +1,174 @@
+# Desktop settings and pack management. Never pass draft text in command arguments.
+$script:strings = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'strings.json')) | ConvertFrom-Json
+$script:labels = if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*') { $strings.zh } else { $strings.en }
+$script:paused = $false
+$script:teamCli = Join-Path $PSScriptRoot 'team.mjs'
+$script:teamDir = Split-Path -Parent ([IO.Path]::GetFullPath($ConfigPath))
+
+function Invoke-TeamAction([string[]]$Options) {
+  $result = Invoke-NodeCli -Arguments (@($teamCli) + $Options + @('--dir', $teamDir, '--config', $ConfigPath))
+  return ($result | ConvertFrom-Json)
+}
+
+function New-PackReview($preview) {
+  $dialog = New-Object Windows.Forms.Form
+  $dialog.Text = $labels.review
+  $dialog.StartPosition = 'CenterScreen'
+  $dialog.ShowInTaskbar = $true
+  $dialog.AutoScaleMode = 'Dpi'
+  $dialog.Font = [Drawing.Font]::new('Segoe UI',10)
+  $dialog.ClientSize = [Drawing.Size]::new(730,570)
+  $dialog.MinimumSize = [Drawing.Size]::new(520,420)
+  $dialog.Padding = [Windows.Forms.Padding]::new(16)
+  $dialog.BackColor = [Drawing.Color]::White
+  $heading = New-Object Windows.Forms.Label
+  $heading.Dock = 'Top'
+  $heading.Height = 76
+  $heading.Text = $labels.notice
+  $heading.UseMnemonic = $false
+  $body = New-Object Windows.Forms.TextBox
+  $body.Multiline = $true
+  $body.ReadOnly = $true
+  $body.ScrollBars = 'Vertical'
+  $body.BackColor = [Drawing.Color]::White
+  $body.Dock = 'Fill'
+  $lines = @(
+    "$($labels.previous)    $($preview.before.name)  $($preview.before.version)"
+    "$($labels.next)    $($preview.name)   [$($preview.id)]  $($preview.version)"
+    "SHA-256   $($preview.sha256)"
+  )
+  foreach ($row in $preview.rows) {
+    $kind = switch ($row.change) {
+      'same' { $labels.sameItem }
+      'changed' { $labels.changedItem }
+      'added' { $labels.added }
+      'removed' { $labels.removed }
+    }
+    $lines += @('', "-----  $kind  -----")
+    if ($row.before -and $row.change -ne 'same') {
+      $lines += @("$($labels.previous)   [$($row.before.id)] $($row.before.name)   $($row.before.nameEn)", $row.before.instruction, $row.before.instructionEn)
+    }
+    if ($row.after) {
+      $lines += @("$($labels.next)   [$($row.after.id)] $($row.after.name)   $($row.after.nameEn)", $row.after.instruction, $row.after.instructionEn)
+    }
+  }
+  $body.Text = (($lines | Where-Object { $null -ne $_ }) -join "`n") -replace "\r?\n", "`r`n"
+  $body.SelectionLength = 0
+  $body.SelectionStart = 0
+  $confirm = New-Object Windows.Forms.CheckBox
+  $confirm.Text = $labels.reviewed
+  $confirm.Dock = 'Bottom'
+  $confirm.Height = 48
+  $actions = New-Object Windows.Forms.FlowLayoutPanel
+  $actions.Dock = 'Bottom'
+  $actions.FlowDirection = 'RightToLeft'
+  $actions.Height = 50
+  $import = New-Object Windows.Forms.Button
+  $import.Text = $labels.install
+  $import.Size = [Drawing.Size]::new(144,38)
+  $import.DialogResult = 'OK'
+  $import.Enabled = $false
+  $confirm.Tag = $import
+  $confirm.Add_CheckedChanged({ param($box,$evt) $box.Tag.Enabled = $box.Checked })
+  $cancel = New-Object Windows.Forms.Button
+  $cancel.Text = $labels.close
+  $cancel.Size = [Drawing.Size]::new(112,38)
+  $cancel.DialogResult = 'Cancel'
+  $actions.Controls.AddRange(@($import,$cancel))
+  $dialog.CancelButton = $cancel
+  $dialog.Controls.AddRange(@($body,$confirm,$actions,$heading))
+  return $dialog
+}
+
+function Import-TeamPack([string]$Path) {
+  try {
+    $preview = Invoke-TeamAction @('preview',$Path)
+    if ($preview.change -eq 'unchanged') { Show-Notice $labels.same; return }
+    $dialog = New-PackReview $preview
+    try {
+      if ($dialog.ShowDialog() -ne 'OK') { return }
+    } finally { $dialog.Dispose() }
+    Invoke-TeamAction @('apply',$Path,'--sha256',$preview.sha256,'--revision',$preview.revision,'--replace') | Out-Null
+    Show-Notice $labels.confirm
+  } catch { Show-Notice $labels.invalid 'Warning' }
+}
+
+function Set-TeamOption {
+  param($sender,$evt)
+  try {
+    $value = $sender.Tag
+    if ($value.Action -eq 'rollback') {
+      $answer = [Windows.Forms.MessageBox]::Show($labels.restore, $labels.rollback, 'YesNo','Question','Button2')
+      if ($answer -ne 'Yes') { return }
+      Invoke-TeamAction @('rollback','--revision',$value.Revision) | Out-Null
+      Show-Notice $labels.rollbackDone
+    } else {
+      Invoke-TeamAction @($value.Action,$value.Key,'--revision',$value.Revision) | Out-Null
+      if ($value.Action -eq 'language') { Update-Labels | Out-Null }
+    }
+  } catch { Show-Notice $labels.failure 'Warning' }
+}
+
+function Add-TeamOption($list, $action, $key, $name, $revision, $selected) {
+  $item = $list.Add([string]$name, $null, { param($sender,$evt) Set-TeamOption $sender $evt })
+  $item.Tag = @{ Action=$action; Key=$key; Revision=$revision }
+  $item.Checked = [bool]$selected
+}
+
+function Update-Labels {
+  $status = Invoke-TeamAction @('status')
+  $script:labels = $script:strings.($status.language)
+  return $status
+}
+
+function Set-LensMenu($menu) {
+  # Re-read after an external deployment. Never read or store any draft here.
+  while ($menu.Items.Count) { $menu.Items[0].Dispose() }
+  try {
+    $status = Update-Labels
+    $choices = $menu.Items.Add($labels.menu)
+    Add-TeamOption $choices.DropDownItems 'select' 'default' $labels.personal $status.revision (!$status.current.selected)
+    [void]$choices.DropDownItems.Add((New-Object Windows.Forms.ToolStripSeparator))
+    $group = $null
+    foreach ($template in $status.items) {
+      if (!$group -and $template.id.StartsWith('team/')) {
+        [void]$choices.DropDownItems.Add((New-Object Windows.Forms.ToolStripSeparator))
+        $group = $choices.DropDownItems.Add("$($labels.team)   $($status.current.id)  v$($status.current.version)")
+        $group.Enabled = $false
+      }
+      $title = $template.name.Replace('&','&&')
+      Add-TeamOption $choices.DropDownItems 'select' $template.id $title $status.revision ($template.id -ceq $status.current.selected)
+    }
+    $language = $menu.Items.Add($labels.language)
+    Add-TeamOption $language.DropDownItems 'language' 'default' $labels.defaults $status.revision (!$status.current.language)
+    Add-TeamOption $language.DropDownItems 'language' 'en' 'English' $status.revision ($status.current.language -eq 'en')
+    Add-TeamOption $language.DropDownItems 'language' 'zh' (-join [char[]]@(0x7B80,0x4F53,0x4E2D,0x6587)) $status.revision ($status.current.language -eq 'zh')
+    [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+    [void]$menu.Items.Add($labels.open, $null, {
+      $file = New-Object Windows.Forms.OpenFileDialog
+      $file.Filter = 'Prompt Lens (*.json)|*.json'
+      $file.RestoreDirectory = $true
+      try { if ($file.ShowDialog() -eq 'OK') { Import-TeamPack $file.FileName } }
+      finally { $file.Dispose() }
+    })
+    $samples = $menu.Items.Add($labels.samples)
+    [void]$samples.DropDownItems.Add('Engineering', $null, { Import-TeamPack (Join-Path $app 'packs/engineering.json') })
+    [void]$samples.DropDownItems.Add('Service', $null, { Import-TeamPack (Join-Path $app 'packs/service.json') })
+    if ($status.previous) {
+      Add-TeamOption $menu.Items 'rollback' '' $labels.rollback $status.revision $false
+    }
+  } catch { Show-Notice $labels.failure 'Warning' }
+  [void]$menu.Items.Add($labels.studio,$null,{
+    try {
+      $studio = Join-Path $app 'Prompt-Lens-Studio.html'
+      if (!(Test-Path -LiteralPath $studio)) { $studio = Join-Path $app 'output/studio/Prompt-Lens-Studio.html' }
+      Start-Process -FilePath $studio
+    } catch { Show-Notice $labels.failure 'Warning' }
+  })
+  [void]$menu.Items.Add($labels.settings,$null,{ try { Initialize-Config; Start-Process notepad.exe -ArgumentList ('"' + $ConfigPath + '"') } catch { Show-Notice $labels.failure 'Error' } })
+  [void]$menu.Items.Add($labels.log,$null,{ if (Test-Path -LiteralPath $logPath) { Start-Process notepad.exe -ArgumentList ('"' + $logPath + '"') } })
+  [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+  $pauseLabel = if ($script:paused) { $labels.resume } else { $labels.pause }
+  [void]$menu.Items.Add($pauseLabel,$null,{ $script:paused = !$script:paused })
+  [void]$menu.Items.Add($labels.quit,$null,{ [Windows.Forms.Application]::ExitThread() })
+}

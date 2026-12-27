@@ -1,59 +1,42 @@
 using System;
 using System.IO;
 using System.Diagnostics;
-using System.Windows.Forms;
-#if SETUP
-using System.IO.Compression;
 using System.Reflection;
-#endif
+using System.Windows.Forms;
+using System.Globalization;
+
+[assembly: AssemblyTitle("Prompt Lens")]
+[assembly: AssemblyCompany("VELIR5")]
+[assembly: AssemblyProduct("Prompt Lens")]
 
 static class Launcher {
     [STAThread]
     static int Main(string[] args) {
+        bool verify = args.Length == 1 && args[0] == "--verify";
+        bool chinese = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
         try {
             string root = AppDomain.CurrentDomain.BaseDirectory;
-            string mode = "-Portable";
-#if SETUP
-            bool verify = args.Length == 2 && args[0] == "--verify";
-            if (!verify && MessageBox.Show(
-                "Install Prompt Lens for this user? This creates a desktop shortcut and starts Prompt Lens at sign-in.",
-                "Prompt Lens", MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
-            root = verify ? Path.GetFullPath(args[1]) :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                             "Programs", "PromptLens", "app");
-            if (verify && Directory.Exists(root)) throw new IOException("Verification needs a new folder.");
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
-                foreach (var entry in zip.Entries) {
-                    if (entry.Name.Length == 0) continue;
-                    var file = Path.GetFullPath(Path.Combine(root, entry.FullName));
-                    if (!file.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("Invalid package path.");
-                    Directory.CreateDirectory(Path.GetDirectoryName(file));
-                    entry.ExtractToFile(file, true);
-                }
-            }
-            if (verify) return 0;
-            mode = "-Install";
-#else
-            if (args.Length == 1 && args[0] == "--verify") mode = "-UiTest";
-#endif
+            // Only the installer creates this marker. A copied portable ZIP keeps its own data.
+            string mode = File.Exists(Path.Combine(root, "installed.marker")) ? "" : "-Portable";
+            if (verify) mode = "-UiTest";
             var shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             var script = Path.Combine(root, @"scripts\windows-companion.ps1");
-            var start = new ProcessStartInfo(shell, "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\" " + mode);
+            if (!File.Exists(script) || !File.Exists(Path.Combine(root, @"runtime\node.exe"))) {
+                throw new Exception(chinese ? "文件缺失，请先完整解压安装包。" : "Missing files. Extract the complete package first.");
+            }
+            var start = new ProcessStartInfo(shell, "-NoProfile -STA -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + mode);
             start.WorkingDirectory = root;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             using (var process = Process.Start(start)) {
                 process.WaitForExit();
-                if (process.ExitCode != 0) throw new Exception("Startup failed. Check the tray for another instance and close it before retrying.");
+                if (process.ExitCode != 0) throw new Exception(chinese ?
+                    "启动失败。请检查是否有其他实例、PowerShell 策略或文件夹写入限制。" :
+                    "Startup failed. Check the tray for another instance, PowerShell policy and folder permissions.");
             }
-#if SETUP
-            MessageBox.Show("Ready. Focus the Codex message box to see the sparkle.", "Prompt Lens");
-#endif
             return 0;
         } catch (Exception error) {
-            if (args.Length == 0) MessageBox.Show(error.Message, "Prompt Lens", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!verify) MessageBox.Show(error.Message, "Prompt Lens", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

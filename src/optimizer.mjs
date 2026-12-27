@@ -10,9 +10,10 @@ export const TEMPLATES = {
   coding: {
     label: '代码实现',
     en: 'Code implementation',
-    prompt: '补充相关上下文、预期行为、边界情况、测试策略和实现边界。',
+    prompt:
+      '根据现有上下文确认预期行为和实现边界。按项目惯例完成请求，检查容易出错的路径，说明验证结果和仍未知的事项。',
     promptEn:
-      'Add relevant context, expected behavior, edge cases, test strategy, and implementation boundaries.',
+      'Use the available context to establish expected behavior and scope. Follow project conventions, check failure paths and report what was verified and what remains unknown.',
   },
   review: {
     label: '代码审查',
@@ -42,7 +43,50 @@ export const TEMPLATES = {
     prompt: '保留原意与事实，同时改善结构、清晰度、语气和读者适配。',
     promptEn: 'Preserve intent and facts while improving structure, clarity, tone, and audience fit.',
   },
+  test: {
+    label: '测试设计',
+    en: 'Test design',
+    prompt:
+      '从用户能观察到的行为推导测试用例。给出前置条件、最小输入、操作和预期结果，覆盖正常、边界与失败路径。区分建议用例与实际运行结果。',
+    promptEn:
+      'Derive tests from observable behavior. Give preconditions, minimal input, action and expected result for normal, boundary and failure paths. Distinguish proposed tests from executed checks.',
+  },
+  explain: {
+    label: '原理讲解',
+    en: 'Explain',
+    prompt:
+      '先给直接结论，用一个贴近问题的例子解释关键步骤和因果关系。指出结论依赖的假设，必要时补充反例。保持原文要求的深度。',
+    promptEn:
+      'Lead with the answer. Use one relevant example to explain the causal steps, assumptions and any useful counterexample. Match the requested depth.',
+  },
+  auto: {
+    label: '自动匹配',
+    en: 'Auto match',
+    prompt: '',
+    promptEn: '',
+  },
 };
+
+// Explicit actions take precedence over incidental nouns. Do not inspect pasted code.
+export function matchTemplate(input) {
+  const line = String(input)
+    .split(/\r?\n|```/u, 1)[0]
+    .slice(0, 480);
+  for (const [key, pattern] of [
+    ['plan', /只做规划|只给方案|先规划|只列步骤|\bplan only\b|^plan\b/iu],
+    ['writing', /润色|改写|翻译|校对|\b(rewrite|polish|translate|proofread)\b/iu],
+    ['review', /代码审查|审查|评审|\breview\b/iu],
+    [
+      'test',
+      /(?:补充|添加|写|设计)(?:单元|回归|集成)?测试|\b(?:write|add|design) (?:unit |regression )?tests?\b/iu,
+    ],
+    ['debug', /为什么|诊断|查原因|排查|定位|\b(debug|diagnose|why|troubleshoot)\b/iu],
+    ['explain', /讲解|解释|原理|\b(explain|how does)\b/iu],
+    ['coding', /实现|修复|重构|开发|做一个|\b(implement|build|fix|refactor)\b/iu],
+  ])
+    if (pattern.test(line)) return key;
+  return 'task';
+}
 
 // Only normalize line endings. Inner spacing is preserved so
 // code snippets keep their indentation (Python/YAML would break otherwise).
@@ -58,7 +102,8 @@ const normalize = (value) => String(value).replace(/\r\n?/g, '\n');
 export function optimizePrompt(input, template = 'task', options = {}) {
   const source = normalize(input ?? '');
   if (!source.trim()) return '';
-  const selected = Object.hasOwn(TEMPLATES, template) ? TEMPLATES[template] : TEMPLATES.task;
+  const key = template === 'auto' ? matchTemplate(source) : template;
+  const selected = Object.hasOwn(TEMPLATES, key) ? TEMPLATES[key] : TEMPLATES.task;
   const language = options.language === 'en' ? 'en' : 'zh';
   const custom = typeof options.instruction === 'string' ? options.instruction.trim() : '';
   const instruction =
@@ -67,10 +112,15 @@ export function optimizePrompt(input, template = 'task', options = {}) {
     language === 'en'
       ? `You are an expert assistant. ${instruction}`
       : `你是一名专业助手。${instruction}`;
-  const structure =
-    language === 'en'
-      ? '\n\nReturn a practical answer. State assumptions briefly, keep scope bounded, and ask only essential clarifying questions.\n\nUser request:\n'
-      : '\n\n请给出可执行的结果，简要说明关键假设，控制范围，并只提出必要的澄清问题。\n\n用户需求：\n';
+  const structure = language === 'en' ? '\n\nUser request:\n' : '\n\n用户需求：\n';
   const header = prefix + structure;
-  return source.startsWith(header) ? source : header + source;
+  // Never stack templates when switching presets on an existing result.
+  if (
+    source.startsWith(header) ||
+    /^(?:你是一名专业助手。[^]*?\n\n用户需求：\n|You are an expert assistant\. [^]*?\n\nUser request:\n)/u.test(
+      source,
+    )
+  )
+    return source;
+  return header + source;
 }

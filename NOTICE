@@ -1,0 +1,6 @@
+Prompt Lens by VELIR5
+Copyright (c) 2026 VELIR5. See LICENSE.
+
+Windows packages include the Node.js runtime. Its license and bundled third-party notices are in runtime/LICENSE. Setup uses NSIS with zlib compression, Copyright (C) 1999-2026 NSIS contributors. The NSIS distribution notice accompanies the Windows build. Build tools are listed in package-lock.json.
+
+This independent utility is not affiliated with or endorsed by OpenAI or Google. Codex is a compatibility reference. The public sample packs in this repository are covered by the repository license. Customer-specific content is kept separate.

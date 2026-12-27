@@ -5,9 +5,9 @@ import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SOURCE_DIRS = ['src', 'scripts', 'test'];
+const SOURCE_DIRS = ['src', 'scripts', 'test', 'packs', 'docs', '.github'];
 const ROOT_EXTENSIONS = new Set(['.md', '.json']);
-const TEXT_EXTENSIONS = new Set(['.mjs', '.js', '.json', '.md', '.css', '.html', '.ps1', '.cs']);
+const TEXT_EXTENSIONS = new Set(['.mjs', '.js', '.json', '.md', '.css', '.html', '.ps1', '.cs', '.nsi', '.yml']);
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 async function collectFiles() {

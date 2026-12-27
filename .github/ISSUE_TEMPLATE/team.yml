@@ -1,0 +1,73 @@
+name: "Team services · 团队服务意向"
+description: "Request a private quote for a pack, rollout or support · 定制模板、部署或支持的公开意向登记"
+title: "[Team] Service inquiry / 团队服务意向"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue, its title and your GitHub identity will be public.** Use only the choices below. Keep the title generic. No names, customer information, email addresses, prompts, screenshots, links or attachments.
+        A maintainer can reply here to arrange a private conversation. Pricing and scope are agreed privately. This form does not place an order.
+
+        **标题、内容和 GitHub 身份都会公开。** 请保留默认标题，只使用下方选项。不要提交姓名、客户资料、邮箱、提示词、截图、链接或附件。
+        维护者可在这里回复并约定私下沟通方式。具体报价和范围私下协商，提交表单不会产生订单。
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service / 服务
+      options:
+        - Custom template pack / 定制模板包
+        - Deployment pilot / 部署试点
+        - Maintenance and support / 维护与支持
+        - Combined engagement / 综合服务
+    validations:
+      required: true
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow / 使用场景
+      options:
+        - Engineering / 研发
+        - Customer support / 客户支持
+        - Product and operations / 产品与运营
+        - Other or undecided / 其他或未定
+    validations:
+      required: true
+  - type: dropdown
+    id: scale
+    attributes:
+      label: Approximate seats / 预计人数
+      options:
+        - 1–10
+        - 11–50
+        - 51–200
+        - 201+
+        - Prefer not to say / 暂不提供
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Deployment / 部署方式
+      options:
+        - Windows x64
+        - Offline Studio / 离线编辑器
+        - Both / 两者
+        - To discuss / 待定
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Reply language / 回复语言
+      options:
+        - 简体中文
+        - English
+    validations:
+      required: true
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public submission / 公开提交
+      options:
+        - label: I understand this is public and included no confidential information. / 我理解内容公开，未填写任何敏感信息。
+          required: true

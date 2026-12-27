@@ -6,71 +6,40 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Click the sparkle beside the Codex composer on Windows to add instructions to your draft. Review, edit, or restore it before you send.
+Click the sparkle in Codex on Windows to add reusable instructions to your draft. Review, edit or restore before sending. **Free and open source. No account or API key.** Prompt Lens uses local templates and rules. It never calls a model or submits your message.
 
-Local templates preserve your original wording, indentation and `{{placeholders}}`. Prompt Lens makes no model calls, reads no conversation history and never submits a message. Try the [browser panel](#browser-panel) for a standalone preview.
+**[Download offline Studio](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Studio.html)** · [Team services](docs/TEAMS.md) · [Public inquiry for a private quote](https://github.com/VELIR5/codex-prompt-optimizer/issues/new?template=team.yml)
 
-## Get started on Windows
+## Start in one minute
 
-Both downloads include Node.js. You need Windows x64, Windows PowerShell 5.1 and Codex Desktop. Quit any previous instance from the tray before updating.
-
-- **Setup** installs to `%LOCALAPPDATA%\Programs\PromptLens\app`, creates a desktop shortcut and starts at sign-in after confirmation.
-- **Portable** runs from a writable folder. Extract the entire ZIP and double-click `Prompt Lens.exe`. Settings and logs stay in the adjacent `data` folder. No startup registration.
-
-These builds are unsigned. Compare `Get-FileHash .\Prompt-Lens-Setup-x64.exe` with the [SHA-256 checksums](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt). Substitute the ZIP filename for the portable build.
-
-<details>
-<summary>Run from source (optional)</summary>
-
-With Git, Node.js 20+, Windows PowerShell 5.1 and Codex Desktop available, run these commands in PowerShell. There are no npm dependencies to install.
-
-```powershell
-git clone https://github.com/VELIR5/codex-prompt-optimizer.git
-cd codex-prompt-optimizer
-npm run companion:install
-```
-
-The installer starts the tray app, creates a desktop shortcut and registers it for sign-in. Keep the project folder in place. Double-click **Prompt Lens** to start it manually or choose **Exit Prompt Lens** from the tray to quit.
-
-</details>
-
-## Using Prompt Lens
-
-1. Focus the Codex message box and type a plain-text draft such as “Find out why signing in redirects me to the home page.”
-2. Allow a moment for the gradient sparkle to appear beside the rightmost toolbar button. Click it or press `Ctrl+Alt+O`. On narrow screens the icon moves above the composer.
-3. Review the result. Click the curved arrow or press `Ctrl+Alt+Z` to restore. Editing the result invalidates the previous restore action.
-
-## Choose a template
-
-Right-click the tray icon and choose **Edit templates**. Set `activeTemplate` in `%APPDATA%\PromptLens\templates.json`. Changes apply on the next optimization.
-
-| Task | Template |
+| Goal | Download |
 | --- | --- |
-| General, implementation, code review | `task`, `coding`, `review` |
-| Troubleshooting, planning, writing | `debug`, `plan`, `writing` |
+| Try a draft or design a pack | Open [Studio HTML](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Studio.html) in recent Chrome or Edge. Select English, then Try an example and Preview. |
+| Work in Codex Desktop | Run [Windows x64 Setup](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe). Sign-in startup is optional and off by default. |
+| Run without registering startup | Extract the [portable ZIP](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip) to a writable folder and open `Prompt Lens.exe`. |
 
-For example, `debug` asks for observed and expected behavior, reproduction steps and code changes only when requested. You can also define a custom template. Set `language` to `en` or `zh` (default) for the added instructions. Your draft stays in its original language.
+Both Windows builds include Studio and Node.js. They require Windows PowerShell 5.1 and a supported Codex desktop editor. Quit previous instances from the tray before updating. Builds are unsigned. Download from this repository and compare [SHA-256 checksums](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt).
 
-```json
-{
-  "language": "en",
-  "activeTemplate": "release",
-  "templates": {
-    "release": { "instruction": "Write release notes covering user-visible changes, compatibility and upgrade steps. Use only the supplied facts." }
-  }
-}
-```
+1. Focus the Codex message box and type “Signing in redirects users to the home page. Find the cause before changing code.”
+2. Right-click the sparkle or tray icon. Choose **语言 → English**, then **Templates → Debugging**. Refocus your draft. Click the sparkle or press `Ctrl+Alt+O` to add instructions asking for evidence and reproduction steps.
+3. Check the result before sending. While the unchanged editor still has focus, click the arrow or press `Ctrl+Alt+Z` to restore. Edits or focus changes can clear undo.
 
-## Compatibility and troubleshooting
+![Preview of a bug triage template in offline Studio](docs/en-preview.png)
 
-The independent Windows companion uses Windows UI Automation to access the focused ProseMirror editor as plain text. It leaves the clipboard alone. Rich content such as mentions and file references may lose formatting.
+## Share a team workflow
 
-- Focus a supported editor to show the icon. If the toolbar cannot be identified, try the shortcut. The legacy `inputClickOffset` setting is ignored.
-- Check the tray and choose **Open log** for errors. Codex updates may change accessibility support. Run `npm run companion:selftest` for the local engine and `npm run companion:uitest` for button interactions with a simulated draft.
-- Invalid configuration falls back to built-ins and leaves your file intact.
+Open Studio from the tray. Choose **Team packs → Engineering sample → Bug triage → Try on draft**. Edit the instruction, increment the version and export JSON. **Exports exclude drafts.** Unsaved edits are held in the current page only.
 
-## Browser panel
+Members choose **Review a pack** in the tray, inspect the source, digest and instructions, then select a team template explicitly. Each profile keeps one active pack and one rollback snapshot. Use the [deployment guide](docs/DEPLOYMENT.md) for scripted rollout and acceptance tests.
 
-Run `npm run dev` in the project folder and open the [local panel](http://127.0.0.1:4173). Choose a built-in template, enter your draft, press `Ctrl+Enter` or click **Optimize**, then copy the result. The panel remembers only the language and template selection, independently of desktop settings.
+The eight presets cover tasks, implementation, review, debugging, planning, writing, testing and explanation. **Auto match** uses first-line keywords. Legacy templates are available through **Personal template file** and **Templates → Personal settings**. The configuration accepts `zh` or `en` for `language`.
 
-[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+Core features, example packs and deployment tools are free. See [team services and acceptance criteria](docs/TEAMS.md) for custom packs, rollout pilots or support. The [inquiry form](https://github.com/VELIR5/codex-prompt-optimizer/issues/new?template=team.yml) exposes your GitHub identity and selections publicly. Leave out contact details, customer information and real prompts. Pricing is discussed privately.
+
+## Compatibility
+
+- This independent Windows utility supports plain-text drafts. Mentions and file references may lose formatting. If a Codex update changes the editor, use Studio.
+- The sparkle appears only with a supported editor focused. Check the tray for pause status and **Open log**. Desktop actions do not use the clipboard.
+- Installed settings live under `%APPDATA%\PromptLens`. Portable settings live under `data` beside the executable. Protect local template files as plaintext.
+
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Build and contribute](CONTRIBUTING.md) · [MIT](LICENSE)

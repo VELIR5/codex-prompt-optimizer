@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Add bilingual offline Studio with highlighted previews, pack authoring and import/export.
+- Ship engineering and support samples with fourteen deterministic checks. Add testing and explanation presets and optional keyword selection.
+- Review team instructions before import, check version and digest, apply per user and keep one rollback snapshot.
+- Switch language or template from the tray or the sparkle menu. Pause the companion from the tray. Clear undo on loss of focus.
+- Package the user-level setup wizard, portable ZIP, offline HTML and SHA-256 manifest. The setup wizard now defaults to no sign-in startup.
+- Publish deployment, privacy and team service guides with a public, category-only inquiry form.
+
 ## 0.3.0
 
 - Ship a per-user Windows x64 installer, a portable ZIP with local settings and SHA-256 checksums.

@@ -1,4 +1,4 @@
-param([string]$NodeArchive)
+param([string]$NodeArchive,[string]$NsisArchive)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = Split-Path $PSScriptRoot
@@ -23,21 +23,51 @@ try {
     [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry("$node/$name"), "$stage/runtime/$name")
   }
 } finally { $archive.Dispose() }
-Copy-Item LICENSE,README.md,README.zh-CN.md -Destination $stage
-Copy-Item scripts/windows-companion.ps1,scripts/optimize-cli.mjs -Destination "$stage/scripts"
-Copy-Item src/config.mjs,src/optimizer.mjs -Destination "$stage/src"
+Copy-Item LICENSE,README.md,README.zh-CN.md,SECURITY.md,PRIVACY.md,NOTICE,CHANGELOG.md,CONTRIBUTING.md -Destination $stage
+Copy-Item scripts/windows-companion.ps1,scripts/optimize-cli.mjs,scripts/team-store.mjs,scripts/team.mjs,scripts/tray.ps1,scripts/strings.json,scripts/deploy-pack.ps1,scripts/acceptance.mjs -Destination "$stage/scripts"
+Copy-Item src/config.mjs,src/optimizer.mjs,src/pack.mjs -Destination "$stage/src"
+New-Item -ItemType Directory -Path "$stage/packs" | Out-Null
+Copy-Item packs/engineering.json,packs/service.json,packs/engineering.cases.json,packs/service.cases.json -Destination "$stage/packs"
+New-Item -ItemType Directory -Path "$stage/docs" | Out-Null
+Copy-Item docs/DEPLOYMENT.md,docs/TEAMS.md,docs/TEAMS.zh-CN.md,docs/zh-studio.png,docs/en-preview.png -Destination "$stage/docs"
+$studio = Join-Path $dest 'Prompt-Lens-Studio.html'
+node scripts/build-studio.mjs $studio
+if ($LASTEXITCODE) { throw 'Studio build failed. Run npm ci first.' }
+Copy-Item -LiteralPath $studio -Destination $stage
+$logo = Join-Path $work 'lens.ico'
+& "$PSScriptRoot/build-icon.ps1" -Path $logo
 $compiler = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $flags = @('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Windows.Forms.dll')
-& $compiler @flags "/out:$stage\Prompt Lens.exe" "$PSScriptRoot\Launcher.cs"
+& $compiler @flags /codepage:65001 "/win32icon:$logo" "/out:$stage\Prompt Lens.exe" "$PSScriptRoot\Launcher.cs"
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
-$portable = "$dest/Prompt-Lens-Portable-x64.zip"
-$setup = "$dest/Prompt-Lens-Setup-x64.exe"
+$portable = Join-Path $dest 'Prompt-Lens-Portable-x64.zip'
+$setup = Join-Path $dest 'Prompt-Lens-Setup-x64.exe'
+if (!$NsisArchive) {
+  $NsisArchive = Join-Path $work 'nsis.zip'
+  curl.exe -fsSL --max-time 180 --retry 3 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -o $NsisArchive
+  if ($LASTEXITCODE) { throw 'NSIS download failed' }
+}
+if ((Get-FileHash -LiteralPath $NsisArchive).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') {
+  throw 'Invalid NSIS archive checksum'
+}
+Expand-Archive -LiteralPath $NsisArchive -DestinationPath $work
+Copy-Item -LiteralPath "$work/nsis-3.13/COPYING" -Destination "$stage/NSIS-LICENSE.txt"
 Compress-Archive -Path "$stage/*" -DestinationPath $portable -Force
-& $compiler @flags /define:SETUP /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$portable,payload.zip" "/out:$setup" "$PSScriptRoot\Launcher.cs"
+$cleanup = Join-Path $work 'files.nsh'
+$manifest = @('!macro CleanPayload folder')
+foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
+  $manifest += '  Delete "${folder}' + $file.FullName.Substring($stage.Length) + '"'
+}
+$manifest += '  Delete "${folder}\installed.marker"','  Delete "${folder}\Uninstall.exe"'
+foreach ($dir in Get-ChildItem -LiteralPath $stage -Directory) {
+  $manifest += '  RMDir "${folder}\' + $dir.Name + '"'
+}
+$manifest += '  RMDir "${folder}"','!macroend'
+Set-Content -LiteralPath $cleanup -Value $manifest -Encoding ascii
+& "$work/nsis-3.13/Bin/makensis.exe" /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DLOGO=$logo" "/DSTAGE=$stage" "/DDEST=$dest" "/DCLEANUP=$cleanup" "$PSScriptRoot\setup.nsi"
 if ($LASTEXITCODE) { throw 'Installer build failed' }
 $verify = Join-Path $work 'verify package'
-$check = Start-Process -FilePath $setup -ArgumentList ('--verify "' + $verify + '"') -WindowStyle Hidden -PassThru -Wait
-if ($check.ExitCode) { throw 'Installer extraction failed' }
+Expand-Archive -LiteralPath $portable -DestinationPath $verify
 $portableTest = Start-Process -FilePath "$verify/Prompt Lens.exe" -ArgumentList '--verify' -WindowStyle Hidden -Wait -PassThru
 if ($portableTest.ExitCode) { throw 'Portable launcher failed' }
 foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
@@ -48,7 +78,16 @@ foreach ($test in '-SelfTest','-UiTest') {
   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "$verify/scripts/windows-companion.ps1" $test
   if ($LASTEXITCODE) { throw "Packaged test failed: $test" }
 }
-Get-FileHash -LiteralPath $setup,$portable | ForEach-Object {
+$pilot = Join-Path $work 'pilot profile'
+$example = Join-Path $verify 'packs/engineering.json'
+$approved = (Get-FileHash -LiteralPath $example).Hash
+foreach ($action in 'install','unchanged') {
+  $receipt = powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$verify/scripts/deploy-pack.ps1" -Pack $example -Sha256 $approved -Settings $pilot -Template triage | ConvertFrom-Json
+  if ($LASTEXITCODE -or $receipt.change -ne $action -or $receipt.active -ne 'team/triage') { throw 'Pack deployment check failed' }
+}
+& "$verify/runtime/node.exe" "$verify/scripts/team.mjs" rollback --dir $pilot | Out-Null
+if ($LASTEXITCODE) { throw 'Pack rollback check failed' }
+Get-FileHash -LiteralPath $setup,$portable,$studio | ForEach-Object {
   $_.Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($_.Path)
 } | Set-Content -Encoding ascii -LiteralPath "$dest/SHA256SUMS.txt"
 Write-Host "Verified Prompt Lens $version in $dest"

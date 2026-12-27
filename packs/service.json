@@ -1,0 +1,29 @@
+{
+  "format": "prompt-lens/v1",
+  "id": "service",
+  "name": "Service · 客户支持",
+  "version": "1.0.0",
+  "templates": [
+    {
+      "id": "reply",
+      "name": "首次回复",
+      "nameEn": "First response",
+      "instruction": "以客户能理解的语言起草回复。先确认对方遇到的影响，提供一项安全可逆的排查动作和预期结果。只在必要时询问脱敏信息，不索要密码，不承诺未经确认的退款、进度或修复时间。只起草，不发送。",
+      "instructionEn": "Draft a customer reply in plain language. Acknowledge the impact and offer one reversible check with its expected outcome. Ask only for necessary redacted details. Never request passwords or promise unconfirmed refunds, progress or deadlines. Draft only."
+    },
+    {
+      "id": "escalate",
+      "name": "升级工单",
+      "nameEn": "Escalation brief",
+      "instruction": "根据输入撰写内部升级工单，列明影响范围、出现频率、复现路径、已尝试动作、结果和下一位处理者要回答的问题。删除不必要的身份信息，明确未知项。",
+      "instructionEn": "Prepare an internal escalation with impact, frequency, reproduction path, actions already attempted, their outcomes, and the question the next responder should resolve. Remove unnecessary identifiers and label unknowns."
+    },
+    {
+      "id": "knowledge",
+      "name": "知识库草稿",
+      "nameEn": "Knowledge article",
+      "instruction": "将已验证的解决方案整理为知识库草稿，包含适用版本、现象、前置条件、操作步骤、成功信号和需要转人工的情况。剔除客户专属资料，标注未验证步骤，不自动发布。",
+      "instructionEn": "Turn the verified solution into a knowledge base draft. Include affected versions, symptoms, prerequisites, steps, success signals and escalation criteria. Exclude customer-specific details and mark untested steps. Do not publish."
+    }
+  ]
+}

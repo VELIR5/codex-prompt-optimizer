@@ -1,0 +1,62 @@
+[
+  {
+    "id": "reply-zh",
+    "template": "reply",
+    "language": "zh",
+    "draft": "起草 {{ticket}} 回复",
+    "includes": [
+      "不索要密码",
+      "不发送"
+    ]
+  },
+  {
+    "id": "reply-en",
+    "template": "reply",
+    "language": "en",
+    "draft": "Draft a reply to {{user}}.",
+    "includes": [
+      "Never request passwords",
+      "Draft only"
+    ]
+  },
+  {
+    "id": "escalate-zh",
+    "template": "escalate",
+    "language": "zh",
+    "draft": "登录故障需要升级",
+    "includes": [
+      "影响范围",
+      "未知项"
+    ]
+  },
+  {
+    "id": "escalate-en",
+    "template": "escalate",
+    "language": "en",
+    "draft": "Escalate connectivity issue",
+    "includes": [
+      "impact",
+      "unknowns"
+    ]
+  },
+  {
+    "id": "knowledge-zh",
+    "template": "knowledge",
+    "language": "zh",
+    "draft": "将已知问题写进知识库草稿。",
+    "includes": [
+      "未验证",
+      "不自动发布"
+    ]
+  },
+  {
+    "id": "knowledge-en",
+    "template": "knowledge",
+    "language": "en",
+    "draft": "Document known issues.",
+    "includes": [
+      "untested",
+      "Do not publish"
+    ]
+  }
+]

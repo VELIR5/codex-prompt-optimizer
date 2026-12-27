@@ -1,76 +1,45 @@
 # Prompt Lens
 
 [![Release](https://img.shields.io/github/v/release/VELIR5/codex-prompt-optimizer?color=4955b3)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest)
-[![Windows x64 Setup](https://img.shields.io/badge/Windows_x64-安装版_EXE-136c55?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe)
-[![Windows x64 Portable](https://img.shields.io/badge/Windows_x64-便携版_ZIP-4057ac?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip)
+[![Windows x64 Setup](https://img.shields.io/badge/Windows_x64-%E5%AE%89%E8%A3%85%E7%89%88_EXE-136c55?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe)
+[![Windows x64 Portable](https://img.shields.io/badge/Windows_x64-%E4%BE%BF%E6%90%BA%E7%89%88_ZIP-4057ac?style=for-the-badge)](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip)
 
 [English](README.md) · **简体中文**
 
-在 Windows 版 Codex 里点一下星光图标，给当前草稿补上任务说明。你可以审阅、继续编辑或恢复原文，发送时机由你决定。
+在 Windows 版 Codex 中点一下星光图标，为当前草稿添加可复用的任务说明。发送前可编辑或恢复。**免费开源、无需账号、无需 API 密钥**。Prompt Lens 通过本地规则与模板工作，不会调用模型或自动发送。
 
-Prompt Lens 使用本地模板，保留原文、代码缩进和 `{{变量}}`。它不会调用模型、读取聊天历史或自动发送。想先试试效果，可以直接用[网页面板](#网页面板)。
+**[下载离线 Studio](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Studio.html)** · [团队服务](docs/TEAMS.zh-CN.md) · [团队询价（公开意向表）](https://github.com/VELIR5/codex-prompt-optimizer/issues/new?template=team.yml)
 
-## 在 Windows 上开始
+## 一分钟上手
 
-两个版本均内置 Node.js，需 Windows x64、Windows PowerShell 5.1 和 Codex 桌面版。更新前请从托盘退出旧版。
-
-- **安装版**。运行 EXE 并确认，程序安装到 `%LOCALAPPDATA%\Programs\PromptLens\app`，创建桌面快捷方式并随登录启动。
-- **便携版**。完整解压 ZIP 到可写目录，双击 `Prompt Lens.exe`。配置和日志保存在同目录的 `data` 文件夹，不设置自启动。
-
-程序未做代码签名。下载后可运行 `Get-FileHash .\Prompt-Lens-Setup-x64.exe`，与 [SHA-256 校验值](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt)比对。便携版请替换文件名。
-
-<details>
-<summary>从源码启动（可选）</summary>
-
-准备好 Git、Node.js 20 或更高版本、Windows PowerShell 5.1 和 Codex 桌面版。在 PowerShell 中运行以下命令，无需安装 npm 依赖。
-
-```powershell
-git clone https://github.com/VELIR5/codex-prompt-optimizer.git
-cd codex-prompt-optimizer
-npm run companion:install
-```
-
-安装程序会启动托盘应用，创建桌面快捷方式并设置当前用户登录时启动。请保留项目文件夹。日后可双击桌面上的 **Prompt Lens** 打开，右键托盘图标选择 **Exit Prompt Lens** 可退出。
-
-</details>
-
-## 使用方法
-
-1. 点击 Codex 的消息输入框，输入一段纯文本，例如「登录后又跳回首页，帮我查原因」。
-2. 等待片刻，点击工具栏最右按钮旁的渐变星光，或按 `Ctrl+Alt+O`。屏幕右侧空间不足时，图标会移到输入框上方。
-3. 检查改写后的草稿。点回转箭头或按 `Ctrl+Alt+Z` 恢复。手动修改内容后，旧的恢复操作会失效。
-
-## 选择模板
-
-右键托盘图标，选择 **Edit templates**。修改 `%APPDATA%\PromptLens\templates.json` 中的 `activeTemplate`，保存后下次优化生效。
-
-| 任务 | 模板 |
+| 想做什么 | 选择 |
 | --- | --- |
-| 通用请求、代码实现、代码审查 | `task`、`coding`、`review` |
-| 故障诊断、需求规划、写作润色 | `debug`、`plan`、`writing` |
+| 先试效果或制作模板 | 下载 [Studio HTML](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Studio.html)，用新版 Chrome 或 Edge 打开，点「试用示例」和「生成预览」 |
+| 在 Codex 里直接操作 | 下载 [Windows x64 安装版](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Setup-x64.exe)，完成向导。登录自启可选，默认关闭 |
+| 不更改登录设置 | [便携 ZIP](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/Prompt-Lens-Portable-x64.zip) 完整解压到可写目录，双击 `Prompt Lens.exe` |
 
-例如，选择 `debug` 会提示助手区分现象与预期行为、给出复现步骤，并且仅在你要求修复时改代码。也可以像下面这样定义自己的模板。`language` 控制附加说明的语言，支持 `zh` 和 `en`，原文不会被翻译。
+两个 Windows 版本均内置 Node.js 和 Studio。需要 Windows PowerShell 5.1 和可识别的 Codex 桌面输入框。升级前从托盘退出旧实例。程序未签名，请从本仓库下载并核对 [SHA-256](https://github.com/VELIR5/codex-prompt-optimizer/releases/latest/download/SHA256SUMS.txt)。
 
-```json
-{
-  "language": "zh",
-  "activeTemplate": "release",
-  "templates": {
-    "release": { "instruction": "按用户可见变化、兼容性和升级步骤整理发布说明。只使用已提供的事实。" }
-  }
-}
-```
+1. 在 Codex 点击消息输入框，输入「登录后跳回首页，请定位原因，先不要改代码」。
+2. 右键星光或托盘图标，在「切换模板」中选「故障诊断」。回到草稿，左键点星光或按 `Ctrl+Alt+O`。添加的说明会要求区分实际和预期行为，并根据证据给出复现步骤。
+3. 检查内容再发送。保持输入框焦点，点回转箭头或按 `Ctrl+Alt+Z` 可恢复原文。编辑或切换焦点后，恢复可能失效。
 
-## 兼容性与排查
+![离线 Studio 使用工程协作样包预览缺陷分诊指令](docs/zh-studio.png)
 
-这是独立的 Windows 辅助工具。它通过 Windows 辅助功能接口识别聚焦的 ProseMirror 输入框，直接读写纯文本。桌面端不使用剪贴板。含文件引用、标签等富文本的草稿可能丢失格式。
+## 让团队使用同一套模板
 
-- 图标只在支持的输入框获得焦点时显示。若无法识别工具栏，尝试快捷键。旧配置中的 `inputClickOffset` 已停用。
-- 若没有反应，请确认托盘应用正在运行，并通过 **Open log** 查看错误。Codex 更新可能改变控件结构。`npm run companion:selftest` 可检查本地优化引擎，`npm run companion:uitest` 可检查模拟草稿的按钮交互。
-- 配置格式有误时会临时使用内置模板，保留原文件。
+从托盘打开离线编辑器，依次选择「团队模板包 → 工程协作样包 → 缺陷分诊 → 用草稿试一下」。修改指令、提升版本、导出 JSON。**导出不包含草稿**，未导出的编辑不会自动保存。
 
-## 网页面板
+成员从托盘选择「审阅并导入模板包」，核对来源、摘要和所有指令，再选择要使用的团队模板。每个用户可保留一套当前团队包与上一次的快照。管理员可用[部署指南](docs/DEPLOYMENT.md)完成批量分发和验收。
 
-在项目目录运行 `npm run dev`，打开 [本机面板](http://127.0.0.1:4173)。选择内置模板，输入草稿，按 `Ctrl+Enter` 或点击「立即优化」，再复制结果。浏览器仅记住模板和语言选择，面板独立于桌面配置。
+内置任务、代码、审查、诊断、规划、写作、测试、讲解八个模板。「自动匹配」按第一行关键词选模板。已有个人模板可通过「个人配置文件」编辑，在「切换模板」中选「个人设置」生效。高级配置中可设 `language` 为 `zh` 或 `en`。
 
-[MIT 许可](LICENSE) · [更新记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
+免费使用核心、样包和部署工具。需要定制模板、部署试点或维护支持的团队可查看[服务与验收范围](docs/TEAMS.zh-CN.md)。[意向表](https://github.com/VELIR5/codex-prompt-optimizer/issues/new?template=team.yml)会公开 GitHub 身份和选择项，请勿提交联系方式、客户信息和真实内容。报价私下协商。
+
+## 使用边界
+
+- 这是独立的 Windows 辅助工具。仅支持纯文本草稿。提及、文件引用等富文本可能丢失格式。控件结构变化时请使用 Studio。
+- 按钮仅在支持的输入框聚焦时显示。检查托盘是否暂停，选择「打开日志」排查。桌面端不占用剪贴板。
+- 安装版数据位于 `%APPDATA%\PromptLens`。便携版数据位于程序旁的 `data`。模板明文保存在本机，按内部资料管理。
+
+[隐私](PRIVACY.md) · [安全反馈](SECURITY.md) · [更新记录](CHANGELOG.md) · [构建与贡献](CONTRIBUTING.md) · [MIT](LICENSE)

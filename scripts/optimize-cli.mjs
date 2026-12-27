@@ -8,16 +8,24 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_TEXT, parseConfig, resolveTemplate } from '../src/config.mjs';
 import { optimizePrompt } from '../src/optimizer.mjs';
+import { readState, resolveActive } from './team-store.mjs';
 
-const USAGE = 'Usage: optimize-cli.mjs --input <file> --output <file> [--config <file>] | --init-config <file>';
+const USAGE =
+  'Usage: optimize-cli.mjs --input <file> --output <file> [--config <file>] | --init-config <file>';
 
 export function parseArgs(argv) {
-  const args = {};
+  const args = Object.create(null);
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index];
     const value = argv[index + 1];
     if (!key.startsWith('--')) throw new Error(`Unexpected argument "${key}". ${USAGE}`);
-    if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}. ${USAGE}`);
+    if (value === undefined || value.startsWith('--'))
+      throw new Error(`Missing value for ${key}. ${USAGE}`);
+    if (
+      !['--input', '--output', '--config', '--init-config'].includes(key) ||
+      Object.hasOwn(args, key.slice(2))
+    )
+      throw new Error(USAGE);
     args[key.slice(2)] = value;
   }
   return args;
@@ -38,19 +46,23 @@ export async function initConfig(path) {
 /** Read and resolve templates.json. The file is only ever read, never rewritten or deleted. */
 export async function loadTemplate(configPath) {
   if (!configPath) return resolveTemplate(null);
+  const { current } = await readState(dirname(configPath));
   let raw;
   try {
     raw = await readFile(configPath, 'utf8');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { ...resolveTemplate(null), warning: `Config not found at ${configPath}; using the built-in "task" template.` };
+    return resolveActive(null, current);
   }
   const parsed = parseConfig(raw);
-  const resolved = resolveTemplate(parsed.config);
-  const warning = [
-    parsed.warning && `${parsed.warning} Using the built-in "task" template; your file was not changed.`,
-    resolved.warning
-  ].filter(Boolean).join(' ') || null;
+  const resolved = resolveActive(parsed.config, current);
+  const warning =
+    [
+      parsed.warning && `${parsed.warning} Personal settings ignored; your file was not changed.`,
+      resolved.warning,
+    ]
+      .filter(Boolean)
+      .join(' ') || null;
   return { ...resolved, warning };
 }
 
@@ -61,7 +73,8 @@ export async function main(argv) {
     return;
   }
   const pipe = args.input === '-' && args.output === '-';
-  if (!args.input || !args.output || (!pipe && [args.input, args.output].includes('-'))) throw new Error(USAGE);
+  if (!args.input || !args.output || (!pipe && [args.input, args.output].includes('-')))
+    throw new Error(USAGE);
   let input = '';
   if (pipe) {
     process.stdin.setEncoding('utf8');
@@ -76,8 +89,9 @@ export async function main(argv) {
   else await writeFile(args.output, output, 'utf8');
 }
 
-const isMain = process.argv[1]
-  && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+const isMain =
+  process.argv[1] &&
+  resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (isMain) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(error.message);

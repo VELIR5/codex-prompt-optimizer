@@ -3,3 +3,9 @@ coverage/
 .DS_Store
 .playwright-cli/
 output/
+data/
+team-state.json*
+templates.json
+*.log
+.env
+.env.*

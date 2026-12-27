@@ -1,54 +1,157 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <link rel="icon" href="data:," />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Prompt Lens</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>Prompt Lens Studio</title>
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <main class="shell">
-      <header>
+    <svg width="0" height="0" class="defs" aria-hidden="true">
+      <defs>
+        <linearGradient id="shine" x1="0" x2="1" y1="0" y2="1">
+          <stop stop-color="#52e0ff" />
+          <stop offset=".49" stop-color="#988bff" />
+          <stop offset="1" stop-color="#ff91b5" />
+        </linearGradient>
+        <symbol id="spark" viewBox="0 0 32 32">
+          <path
+            fill="url(#shine)"
+            d="M16 1C18 12 20 14 31 16C20 18 18 20 16 31C14 20 12 18 1 16C12 14 14 12 16 1Z"
+          />
+        </symbol>
+        <symbol id="copy-mark" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+            <rect x="8" y="8" width="13" height="13" rx="3" />
+            <path d="M15 5V4Q15 3 13 3H5Q3 3 3 5V13Q3 15 5 15" />
+          </g>
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="bar">
         <div class="brand">
-          <span class="mark">✦</span>
-          <div><strong>Prompt Lens</strong><small data-i18n="tagline">Codex 提示词优化器</small></div>
+          <svg aria-hidden="true"><use href="#spark" /></svg>Prompt Lens <small>Studio</small>
         </div>
-      </header>
-      <section class="intro">
-        <span class="eyebrow">ONE-CLICK CLARITY</span>
-        <h1 data-i18n-html="title">让每一次输入<br /><em>更接近正确答案</em></h1>
-        <p data-i18n="intro">在发送前，把自然语言变成结构清晰、可执行的 Codex 指令。</p>
-      </section>
-      <section class="workspace">
-        <div class="toolbar">
-          <label for="template" data-i18n="templateLabel">优化模板</label
-          ><select id="template"></select
-          ><button id="lang" class="ghost" type="button">中 / EN</button>
+        <nav aria-label="Studio">
+          <button id="lab-nav" aria-pressed="true" data-t="lab"></button
+          ><button id="pack-nav" aria-pressed="false" data-t="packs"></button>
+        </nav>
+        <button id="lang" class="secondary"></button>
+      </div>
+    </header>
+    <main>
+      <section id="lab">
+        <div class="page-title">
+          <h1 data-t="headline"></h1>
+          <span class="local" data-t="local"></span>
         </div>
-        <textarea id="input" placeholder="例如：帮我修复登录 bug，最好加上测试…"></textarea>
-        <div class="actions">
-          <span id="count">0 字符</span
-          ><button id="optimize" class="primary" type="button" data-i18n-html="optimize">
-            ✦ 立即优化 <kbd>Ctrl ↵</kbd>
-          </button>
-        </div>
-      </section>
-      <section id="result" class="result hidden">
-        <div class="result-head">
-          <div>
-            <span class="eyebrow">OPTIMIZED PROMPT</span>
-            <h2 data-i18n="resultTitle">可以发送了</h2>
+        <div class="grid">
+          <aside class="card">
+            <label for="search" data-t="templates"></label>
+            <input id="search" type="search" data-placeholder="search" />
+            <div id="library"></div>
+          </aside>
+          <div class="stack">
+            <section class="card">
+              <div class="row">
+                <label for="input" data-t="draft"></label
+                ><button class="link" id="sample" data-t="sample"></button>
+              </div>
+              <textarea id="input" rows="6" spellcheck="false" data-placeholder="placeholder"></textarea>
+              <div class="row actions">
+                <span id="count"></span>
+                <button class="primary" id="optimize">
+                  <svg aria-hidden="true"><use href="#spark" /></svg><span data-t="optimize"></span
+                  ><kbd>Ctrl ↵</kbd>
+                </button>
+              </div>
+            </section>
+            <section class="card preview">
+              <div class="row">
+                <h2 data-t="preview"></h2>
+                <span id="selection"></span>
+              </div>
+              <p class="note" id="guide"></p>
+              <div id="result" hidden>
+                <pre id="output" tabindex="0"></pre>
+                <div class="row actions">
+                  <button class="link" id="back" data-t="edit"></button>
+                  <button id="copy" class="primary">
+                    <svg aria-hidden="true"><use href="#copy-mark" /></svg><span data-t="copy"></span>
+                  </button>
+                </div>
+              </div>
+              <p id="feedback" role="status"></p>
+            </section>
           </div>
-          <button id="back" class="ghost" type="button" data-i18n="back">↶ 返回编辑</button>
         </div>
-        <pre id="output" aria-live="polite"></pre>
-        <button aria-live="polite" id="copy" class="copy" type="button">复制优化结果</button>
       </section>
-      <footer>
-        <span data-i18n="privacy">本地处理 · 不上传你的内容</span><span>Prompt Lens v0.3</span>
-      </footer>
+      <section id="packs" hidden>
+        <div class="page-title">
+          <h1 data-t="packs"></h1>
+          <span class="local" data-t="local"></span>
+        </div>
+        <div class="card pack-bar">
+          <div class="buttons">
+            <button id="new" class="secondary" data-t="new"></button>
+            <button id="open" class="secondary" data-t="import"></button>
+            <input id="file" hidden type="file" accept=".json,application/json" />
+            <button id="engineering" class="link" data-t="engineering"></button>
+            <button id="service" class="link" data-t="service"></button>
+          </div>
+          <div class="fields">
+            <label><span data-t="packName"></span><input id="pack-name" maxlength="80" /></label>
+            <label>Pack ID<input id="pack-id" maxlength="48" spellcheck="false" /></label>
+            <label
+              ><span data-t="version"></span><input id="version" maxlength="20" spellcheck="false"
+            /></label>
+          </div>
+        </div>
+        <div class="grid">
+          <aside class="card">
+            <div class="row">
+              <h2 data-t="contents"></h2>
+              <button class="link" id="add" data-t="add"></button>
+            </div>
+            <div id="pack-items"></div>
+          </aside>
+          <section class="card stack">
+            <div class="row">
+              <h2 data-t="editor"></h2>
+              <button id="remove" class="link danger" data-t="remove"></button>
+            </div>
+            <div class="fields">
+              <label><span data-t="name"></span><input id="name" maxlength="80" /></label>
+              <label>Template ID<input id="key" maxlength="48" spellcheck="false" /></label>
+            </div>
+            <label
+              ><span data-t="instruction"></span
+              ><textarea id="instruction" rows="5" maxlength="4000"></textarea>
+            </label>
+            <details id="translation">
+              <summary data-t="english"></summary>
+              <label>English name<input id="name-en" maxlength="80" /></label>
+              <label
+                >English instruction<textarea id="instruction-en" rows="4" maxlength="4000"></textarea>
+              </label>
+            </details>
+            <div class="row actions">
+              <button id="try" class="secondary" data-t="try"></button
+              ><button id="export" class="primary" data-t="export"></button>
+            </div>
+            <p id="pack-status" role="status"></p>
+          </section>
+        </div>
+        <p class="note" data-t="how"></p>
+      </section>
     </main>
+    <footer><span>VELIR5 / Prompt Lens 0.4.0</span><span data-t="footer"></span></footer>
     <script type="module" src="panel.mjs"></script>
   </body>
 </html>

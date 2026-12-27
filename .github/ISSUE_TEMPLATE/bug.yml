@@ -1,0 +1,33 @@
+name: "Report a problem · 报告问题"
+description: "Describe a reproducible problem using synthetic data · 使用虚构数据复现问题"
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Public issue. Do not paste real prompts, customer information, logs or config files. Report security concerns through SECURITY.md.
+        公开反馈请勿粘贴真实提示词、客户信息、日志或配置文件。安全问题请参阅 SECURITY.md。
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface / 入口
+      options:
+        - Setup EXE
+        - Portable ZIP
+        - Studio HTML
+        - Team CLI
+        - Source
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Product version, OS and Codex version / 产品、系统与 Codex 版本
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps, expected and observed result / 复现步骤、预期和实际结果
+    validations:
+      required: true
