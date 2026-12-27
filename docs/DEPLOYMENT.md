@@ -27,6 +27,10 @@ For portable installations, set `$base` to the extracted directory, `$settings =
 
 ## 2. Review a pack / 审阅模板包
 
+Use `{{field:project}}` in a pack instruction for an interactive field. Per language, at most six distinct names and 24 occurrences are allowed. Each name takes 1–32 letters (ASCII or Han), digits, hyphens or underscores. Only the desktop companion and Studio collect values. Cases validate the unfilled instructions.
+
+模板指令中可以加入 `{{field:项目名}}`。每种语言最多六个不同字段，合计出现不超过 24 次，名称可用 1 至 32 个汉字、英文字母、数字、连字符或下划线。桌面端与 Studio 在使用时填写。命令行验收针对未填值的原始指令。
+
 A pack is UTF-8 JSON with a maximum size of 256 KiB. Use Studio for authoring or edit the bundled examples. Each contains a pack ID, a name, a numeric three-part version and 1–50 templates. IDs are unique within the pack, start with a lowercase letter and permit lowercase letters, digits and hyphens up to 48 characters. Keep names within 80 and each instruction within 4,000 UTF-16 units. Optional English variants use `nameEn` and `instructionEn`. IDs remain stable across updates. A changed pack needs a higher version. The first installation has no team selection unless an administrator specifies one.
 
 每台设备同一用户同时保留一套团队包和一次回退快照。模板包为 UTF-8 JSON，最多 256 KiB 和 50 条模板。ID 最多 48 位，以小写字母开头，只含小写字母、数字和连字符。名称最多 80 个 UTF-16 单元，每种语言的指令最多 4,000 个。升级保持 ID 不变并提升三段式版本号。英文可选字段为 `nameEn`、`instructionEn`。模板不会执行脚本，但内容会影响你稍后发送给模型的指令。审阅全文，拒绝索取凭证、泄露数据或扩大权限的内容。

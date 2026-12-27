@@ -1,5 +1,13 @@
 import { optimizePrompt, TEMPLATES, matchTemplate } from './optimizer.mjs';
-import { PACK_FORMAT, MAX_PACK_BYTES, parsePack, validatePack, serializePack } from './pack.mjs';
+import {
+  PACK_FORMAT,
+  MAX_PACK_BYTES,
+  parsePack,
+  validatePack,
+  serializePack,
+  fieldsFor,
+  renderFields,
+} from './pack.mjs';
 import { messages } from './messages.mjs';
 import engineering from '../packs/engineering.json' with { type: 'json' };
 import service from '../packs/service.json' with { type: 'json' };
@@ -43,6 +51,29 @@ const builtInGuide = (key) => (lang === 'en' ? TEMPLATES[key].promptEn : TEMPLAT
 function teamTemplate() {
   return team?.templates.find((e) => 'team/' + e.id === active);
 }
+const variables = new Map();
+function fieldInputs(entry, instruction) {
+  const container = $('variables');
+  const key = entry ? active + ':' + lang : '';
+  if (container.dataset.key === key) return;
+  variables.clear();
+  container.dataset.key = key;
+  container.replaceChildren();
+  if (entry)
+    for (const { name } of fieldsFor(instruction)) {
+      if (variables.has(name)) continue;
+      const label = document.createElement('label');
+      label.textContent = name;
+      const input = document.createElement('input');
+      input.maxLength = 160;
+      input.autocomplete = 'off';
+      input.oninput = reset;
+      variables.set(name, input);
+      label.append(input);
+      container.append(label);
+    }
+  container.hidden = !variables.size;
+}
 function reset() {
   revision++;
   $('result').hidden = true;
@@ -57,6 +88,7 @@ function reset() {
     : active === 'auto'
       ? t('auto')
       : builtInGuide(active);
+  fieldInputs(entry, $('guide').textContent);
 }
 function run() {
   reset();
@@ -66,9 +98,18 @@ function run() {
     return;
   }
   const entry = teamTemplate();
+  const values = new Map();
+  for (const [name, input] of variables) {
+    if (!input.value.trim()) {
+      input.focus();
+      $('feedback').textContent = t('missing');
+      return;
+    }
+    values.set(name, input.value);
+  }
   const value = optimizePrompt(draft.value, active, {
     language: lang,
-    instruction: entry && $('guide').textContent,
+    instruction: entry && renderFields($('guide').textContent, values),
   });
   if (active === 'auto') $('selection').textContent = builtIn(matchTemplate(draft.value));
   const extra = value.slice(0, value.length - draft.value.length);
@@ -132,6 +173,9 @@ function screen(name) {
 }
 function renderLanguage() {
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  $('team-link').href =
+    'https://github.com/VELIR5/codex-prompt-optimizer/blob/master/docs/' +
+    (lang === 'zh' ? 'TEAMS.zh-CN.md' : 'TEAMS.md');
   document.querySelectorAll('[data-t]').forEach((el) => {
     el.textContent = t(el.dataset.t);
   });
@@ -141,6 +185,7 @@ function renderLanguage() {
   $('lang').textContent = lang === 'en' ? '简体中文' : 'English';
   $('pack-status').textContent = t('tip') + ' ' + t('private');
   library();
+  showList();
   if ($('result').hidden) reset();
   else run();
 }
@@ -197,7 +242,7 @@ const templateFields = {
 function showList() {
   $('pack-items').replaceChildren(
     ...pack.templates.map((entry, i) =>
-      choice(entry.name || entry.id || '…', editing === i, () => {
+      choice(displayName(entry) || entry.id || '…', editing === i, () => {
         editing = i;
         showEditor();
       }),
@@ -230,7 +275,7 @@ for (const [id, key] of Object.entries({ ...packFields, ...templateFields })) {
     if (!e.target.value && key.endsWith('En')) delete field[key];
     else field[key] = e.target.value;
     changed();
-    if (id === 'name' || id === 'key') showList();
+    if (id === 'name' || id === 'name-en' || id === 'key') showList();
   };
 }
 function replacePack(next) {
@@ -247,7 +292,24 @@ $('engineering').onclick = () => replacePack(engineering);
 $('service').onclick = () => replacePack(service);
 $('open').onclick = () => $('file').click();
 function failure(error) {
-  $('pack-status').textContent = t('invalid') + ' ' + error.message;
+  let message = error.message;
+  if (lang === 'zh') {
+    const index = message.match(/Template (\d+)/)?.[1];
+    const hint = [
+      [/field:|fields and/, '字段名示例 {{field:版本}}，最多六个字段、24 处引用。'],
+      [/Unknown field|object|JSON|prompt-lens|encoded data/, '请使用 Studio 导出的 UTF-8 JSON 模板包。'],
+      [/256 KiB/, '文件不能超过 256 KiB。'],
+      [/templates\./, '每个包需要 1 到 50 条模板。'],
+      [/version/i, '版本号应为三个整数，例如 1.0.0。'],
+      [/repeats/, '模板 ID 不能重复。'],
+      [/lowercase/, 'ID 以小写字母开头，限 48 位小写字母、数字和连字符。'],
+      [/hidden/, '请删除隐藏字符或无效换行。'],
+      [/instruction/, '请填写指令正文，最多 4000 个字符。'],
+      [/name/, '请填写名称，最多 80 个字符。'],
+    ].find(([pattern]) => pattern.test(message));
+    message = (index ? '第 ' + index + ' 条，' : '') + (hint?.[1] ?? t('tip'));
+  }
+  $('pack-status').textContent = t('invalid') + ' ' + message;
 }
 $('file').onchange = async (e) => {
   const file = e.target.files[0];

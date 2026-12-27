@@ -345,6 +345,19 @@ function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$
       $result = Get-OptimizedText $text
       if ($result.warning) { Show-Notice $labels.warning 'Warning' }
       $next = $result.text
+      if ($result.slots.Count) {
+        $dialog = New-FieldDialog $result.slots
+        try {
+          Set-Shortcuts $false
+          $form.Hide()
+          if ($dialog.ShowDialog() -ne 'OK') { return }
+          $next = Expand-LensFields $result $dialog.Tag
+        } finally {
+          $dialog.Dispose()
+          # Let Chromium publish the restored focus before validating the draft.
+          Start-Sleep -Milliseconds 120
+        }
+      }
     }
     if (!$next -or [string]::Equals($text,$next,[StringComparison]::Ordinal)) { Show-Notice $labels.unchanged; return }
     $current = Get-Composer
@@ -481,6 +494,18 @@ try {
     $testMenu = New-Object Windows.Forms.ContextMenuStrip
     try {
       Initialize-Config
+      $fieldPath = Join-Path $fixtureRoot 'test.json'
+      [IO.File]::WriteAllText($fieldPath,'{"format":"prompt-lens/v1","id":"sample","name":"QA","version":"1.0.0","templates":[{"id":"demo","name":"Team","instruction":"For {{field:id}} and {{field:id}}"}]}')
+      $fieldInfo = Invoke-TeamAction @('preview',$fieldPath)
+      Invoke-TeamAction @('apply',$fieldPath,'--sha256',$fieldInfo.sha256,'--activate','demo') | Out-Null
+      $fieldResult = Get-OptimizedText 'draft {{field:id}}'
+      $fields = New-FieldDialog $fieldResult.slots
+      if ($fields.Tag.Count -ne 1 -or $fields.CancelButton.DialogResult -ne 'Cancel') { throw 'Field dialog mismatch' }
+      $fields.Tag['id'].Text = 'QA'
+      $expanded = Expand-LensFields $fieldResult $fields.Tag
+      if (!$expanded.Contains('For QA and QA') -or !$expanded.EndsWith('draft {{field:id}}')) { throw 'Field expansion failed' }
+      $fields.Dispose()
+      Invoke-TeamAction @('rollback') | Out-Null
       $packPath = Join-Path $app 'packs/engineering.json'
       $probe = Invoke-TeamAction @('preview',$packPath)
       if (!$probe.sha256 -or $probe.rows.Count -ne 4) { throw 'Preview failed' }
@@ -504,7 +529,7 @@ try {
       Write-Host 'Review, menu, language, activation and rollback passed.'
     } finally {
       $testMenu.Dispose()
-      foreach ($name in 'templates.json','team-state.json') {
+      foreach ($name in 'templates.json','team-state.json','test.json') {
         $file = Join-Path $fixtureRoot $name
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
       }

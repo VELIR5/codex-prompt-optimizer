@@ -32,6 +32,7 @@ try {
         : 'http://127.0.0.1:' + server.address().port,
     );
     await page.click('#sample');
+    assert.match(await page.getAttribute('#team-link', 'href'), /docs\/TEAMS\.zh-CN\.md$/);
     await page.click('#optimize');
     const draft = await page.inputValue('#input');
     assert.ok((await page.textContent('#output')).endsWith(draft));
@@ -46,6 +47,7 @@ try {
       await page.screenshot({ path: 'output/playwright/zh-studio.png', fullPage: true });
     }
     await page.click('#lang');
+    assert.match(await page.getAttribute('#team-link', 'href'), /docs\/TEAMS\.md$/);
     assert.equal(await page.textContent('#selection'), 'Bug triage');
     await page.fill(
       '#input',
@@ -60,6 +62,14 @@ try {
     assert.ok((await page.textContent('#output')).includes('private-draft-123'));
     await page.click('#pack-nav');
     await page.fill('#version', '1.1.0');
+    await page.fill('#instruction-en', 'Analyze {{field:project}} and report {{field:project}} risks.');
+    await page.click('#try');
+    assert.ok(await page.isHidden('#result'));
+    assert.equal(await page.locator('#variables input').count(), 1);
+    await page.fill('#variables input', 'project-secret');
+    await page.click('#optimize');
+    assert.equal((await page.textContent('#output')).split('project-secret').length, 3);
+    await page.click('#pack-nav');
     if (offline) await page.screenshot({ path: 'output/playwright/en-studio.png', fullPage: true });
     const download = page.waitForEvent('download');
     await page.click('#export');
@@ -67,6 +77,7 @@ try {
     await (await download).saveAs(path);
     const raw = await readFile(path, 'utf8');
     assert.ok(!raw.includes('private-draft-123'));
+    assert.ok(!raw.includes('project-secret') && raw.includes('{{field:project}}'));
     assert.equal(parsePack(raw).version, '1.1.0');
     await page.click('#new');
     await page.setInputFiles('#file', path);

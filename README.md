@@ -30,6 +30,8 @@ Both Windows builds include Studio and Node.js. They require Windows PowerShell 
 
 Open Studio from the tray. Choose **Team packs → Engineering sample → Bug triage → Try on draft**. Edit the instruction, increment the version and export JSON. **Exports exclude drafts.** Unsaved edits are held in the current page only.
 
+Use `{{field:project}}` in a pack instruction to request a project name at use time. Up to six fields of 160 characters each are supported. Entered values stay out of exported packs. Placeholders in the draft remain literal.
+
 Members choose **Review a pack** in the tray, inspect the source, digest and instructions, then select a team template explicitly. Each profile keeps one active pack and one rollback snapshot. Use the [deployment guide](docs/DEPLOYMENT.md) for scripted rollout and acceptance tests.
 
 The eight presets cover tasks, implementation, review, debugging, planning, writing, testing and explanation. **Auto match** uses first-line keywords. Legacy templates are available through **Personal template file** and **Templates → Personal settings**. The configuration accepts `zh` or `en` for `language`.

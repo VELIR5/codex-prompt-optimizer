@@ -9,6 +9,8 @@ import {
   validatePack,
   MAX_PACK_BYTES,
   compareTemplates,
+  fieldsFor,
+  renderFields,
   inspectChange,
 } from '../src/pack.mjs';
 import { run } from '../scripts/team.mjs';
@@ -20,6 +22,28 @@ const file = fileURLToPath(new URL('../packs/engineering.json', import.meta.url)
 const service = fileURLToPath(new URL('../packs/service.json', import.meta.url));
 const { pack, sha256 } = await readPack(file);
 const sample = { file, sha256 };
+
+test('local instruction corruption is detected independently of the original file digest', async (t) => {
+  const dir = await fixture(t);
+  await update(dir, 'apply', sample);
+  const path = join(dir, 'team-state.json');
+  const state = JSON.parse(await readFile(path, 'utf8'));
+  state.current.pack.templates[0].instruction += ' unexpected change';
+  await writeFile(path, JSON.stringify(state));
+  await assert.rejects(readState(dir), /verified backup/);
+});
+
+test('only named fields expand once, including after Unicode, with bounded input', () => {
+  const instruction = '✨🚀 {{field:项目}} {{id}} {{field:项目}}';
+  assert.equal(fieldsFor(instruction).length, 2);
+  assert.equal(
+    renderFields(instruction, new Map([['项目', '$&{{field:other}}']])),
+    '✨🚀 $&{{field:other}} {{id}} $&{{field:other}}',
+  );
+  assert.throws(() => renderFields(instruction, new Map()));
+  assert.throws(() => fieldsFor('{{field:}}'));
+  assert.throws(() => fieldsFor(Array.from({ length: 7 }, (_, i) => '{{field:v' + i + '}}').join(' ')));
+});
 const fixture = async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'lens 中文 '));
   t.after(() => rm(dir, { recursive: true, force: true }));

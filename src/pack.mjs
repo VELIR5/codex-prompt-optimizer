@@ -6,6 +6,36 @@ const version = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const unsafe =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
 
+// Only the explicit field namespace inside template instructions is interactive.
+// Offsets are UTF-16 units in both JS and .NET. Never expand values recursively.
+export function fieldsFor(instruction) {
+  const slots = [];
+  const names = new Set();
+  for (const match of instruction.matchAll(/\{\{field:([a-zA-Z0-9_\p{Script=Han}-]{1,32})\}\}/gu)) {
+    names.add(match[1]);
+    slots.push({ name: match[1], offset: match.index, length: match[0].length });
+  }
+  check(names.size <= 6 && slots.length <= 24, 'Use up to 6 fields and 24 occurrences.');
+  check(
+    slots.length === instruction.split('{{field:').length - 1,
+    'Invalid field. Use {{field:project}}.',
+  );
+  return slots;
+}
+
+export function renderFields(instruction, values) {
+  let result = instruction;
+  for (const slot of fieldsFor(instruction).reverse()) {
+    const value = values.get(slot.name);
+    check(
+      typeof value === 'string' && value.trim() && value.length <= 160,
+      'Required field: ' + slot.name,
+    );
+    result = result.slice(0, slot.offset) + value + result.slice(slot.offset + slot.length);
+  }
+  return result;
+}
+
 function check(value, message) {
   if (!value) throw new Error(message);
 }
@@ -64,6 +94,8 @@ export function validatePack(input) {
       if (item.nameEn !== undefined) entry.nameEn = field(item.nameEn, 80, at + ' English name');
       if (item.instructionEn !== undefined)
         entry.instructionEn = field(item.instructionEn, 4000, at + ' English instruction', true);
+      fieldsFor(entry.instruction);
+      if (entry.instructionEn) fieldsFor(entry.instructionEn);
       return entry;
     }),
   };

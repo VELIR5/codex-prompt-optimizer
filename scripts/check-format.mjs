@@ -31,7 +31,7 @@ function checkPowerShellSyntax(file, report) {
     encoding: 'utf8',
     env: { ...process.env, PROMPT_LENS_PS1: join(ROOT, file) }
   });
-  if (result.error) console.warn(`Skipped PowerShell syntax check for ${file}: ${result.error.message}`);
+  if (result.error) report(file, `PowerShell syntax check failed: ${result.error.message}`);
   else if (result.status !== 0) report(file, `PowerShell syntax error:\n${result.stdout.trim()}`);
 }
 

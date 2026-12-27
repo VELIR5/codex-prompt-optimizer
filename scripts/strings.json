@@ -1,6 +1,9 @@
 {
   "zh": {
     "menu": "切换模板",
+    "fields": "填写模板字段",
+    "fieldHelp": "仅用于当前草稿，每个字段最多 160 个字符。请勿输入密码。",
+    "apply": "应用到草稿",
     "personal": "个人设置",
     "select": "选择模板",
     "studio": "打开离线编辑器",
@@ -52,6 +55,9 @@
   },
   "en": {
     "menu": "Templates",
+    "fields": "Fill template fields",
+    "fieldHelp": "Only for this draft. Up to 160 characters each. Do not enter passwords.",
+    "apply": "Apply to draft",
     "personal": "Personal settings",
     "select": "Use template",
     "studio": "Open Studio",

@@ -47,9 +47,10 @@ export async function readState(directory) {
     if (data.format !== 1) throw new Error();
     const snapshot = (value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
-      const { pack, selected, language, sha256 } = value;
+      const { pack, selected, language, sha256, payloadDigest } = value;
       const clean = pack ? validatePack(pack) : null;
       if (clean && (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256))) throw new Error();
+      if (clean && digest(JSON.stringify(clean)) !== payloadDigest) throw new Error();
       if (
         selected != null &&
         (typeof selected !== 'string' ||
@@ -58,7 +59,7 @@ export async function readState(directory) {
       )
         throw new Error();
       if (language != null && !['zh', 'en'].includes(language)) throw new Error();
-      return { pack: clean, selected, language, sha256 };
+      return { pack: clean, selected, language, sha256, payloadDigest };
     };
     return {
       current: snapshot(data.current),
@@ -180,6 +181,7 @@ export async function update(directory, action, options = {}) {
       next = {
         pack,
         sha256,
+        payloadDigest: digest(JSON.stringify(pack)),
         language: old.language,
         selected: selected ?? (old.selected?.startsWith('team/') ? null : old.selected),
       };

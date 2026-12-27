@@ -10,11 +10,87 @@ function Invoke-TeamAction([string[]]$Options) {
   return ($result | ConvertFrom-Json)
 }
 
+function New-FieldDialog($slots) {
+  $dialog = New-Object Windows.Forms.Form
+  $dialog.Text = $labels.fields
+  $dialog.Font = [Drawing.Font]::new('Segoe UI',10)
+  $dialog.StartPosition = 'CenterScreen'
+  $dialog.MinimizeBox = $false
+  $dialog.AutoScaleDimensions = [Drawing.SizeF]::new(96,96)
+  $dialog.AutoScaleMode = 'Dpi'
+  $dialog.BackColor = [Drawing.Color]::White
+  $flow = New-Object Windows.Forms.FlowLayoutPanel
+  $flow.Dock = 'Fill'
+  $flow.AutoScroll = $true
+  $flow.FlowDirection = 'TopDown'
+  $flow.WrapContents = $false
+  $flow.Padding = [Windows.Forms.Padding]::new(12)
+  $note = New-Object Windows.Forms.Label
+  $note.Text = $labels.fieldHelp
+  $note.Size = [Drawing.Size]::new(440,48)
+  $flow.Controls.Add($note)
+  $inputs = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach ($slot in $slots) {
+    if ($inputs.ContainsKey($slot.name)) { continue }
+    $title = New-Object Windows.Forms.Label
+    $title.Text = $slot.name
+    $title.AutoSize = $true
+    $title.UseMnemonic = $false
+    $field = New-Object Windows.Forms.TextBox
+    $field.Width = 440
+    $field.MaxLength = 160
+    $field.AccessibleName = $slot.name
+    $inputs.Add($slot.name,$field)
+    $flow.Controls.AddRange(@($title,$field))
+  }
+  $dialog.Tag = $inputs
+  $dialog.ClientSize = [Drawing.Size]::new(510, [Math]::Min(580,160 + $inputs.Count * 65))
+  $buttons = New-Object Windows.Forms.FlowLayoutPanel
+  $buttons.Dock = 'Bottom'
+  $buttons.Height = 54
+  $buttons.FlowDirection = 'RightToLeft'
+  $ok = New-Object Windows.Forms.Button
+  $ok.Size = [Drawing.Size]::new(160,40)
+  $ok.Text = $labels.apply
+  $ok.Add_Click({
+    param($sender,$evt)
+    $owner = $sender.FindForm()
+    foreach ($inputBox in $owner.Tag.Values) {
+      if ([string]::IsNullOrWhiteSpace($inputBox.Text)) { [void]$inputBox.Focus(); return }
+    }
+    $owner.DialogResult = 'OK'
+  })
+  $cancel = New-Object Windows.Forms.Button
+  $cancel.Text = $labels.close
+  $cancel.Size = [Drawing.Size]::new(108,40)
+  $cancel.DialogResult = 'Cancel'
+  $buttons.Controls.AddRange(@($ok,$cancel))
+  $dialog.Controls.AddRange(@($flow,$buttons))
+  $dialog.AcceptButton = $ok
+  $dialog.CancelButton = $cancel
+  $dialog.Add_Shown({
+    param($sender,$evt)
+    $sender.Tag.Values | Select-Object -First 1 | ForEach-Object { [void]$_.Focus() }
+  })
+  return $dialog
+}
+
+function Expand-LensFields($result,$inputs) {
+  $text = $result.text
+  foreach ($slot in ($result.slots | Sort-Object offset -Descending)) {
+    $value = $inputs[$slot.name].Text
+    if ([string]::IsNullOrWhiteSpace($value) -or $value.Length -gt 160) { throw 'Missing value.' }
+    $text = $text.Remove($slot.offset,$slot.length).Insert($slot.offset,$value)
+  }
+  return $text
+}
+
 function New-PackReview($preview) {
   $dialog = New-Object Windows.Forms.Form
   $dialog.Text = $labels.review
   $dialog.StartPosition = 'CenterScreen'
   $dialog.ShowInTaskbar = $true
+  $dialog.AutoScaleDimensions = [Drawing.SizeF]::new(96,96)
   $dialog.AutoScaleMode = 'Dpi'
   $dialog.Font = [Drawing.Font]::new('Segoe UI',10)
   $dialog.ClientSize = [Drawing.Size]::new(730,570)
@@ -28,12 +104,13 @@ function New-PackReview($preview) {
   $heading.UseMnemonic = $false
   $body = New-Object Windows.Forms.TextBox
   $body.Multiline = $true
+  $body.MaxLength = 1048576
   $body.ReadOnly = $true
   $body.ScrollBars = 'Vertical'
   $body.BackColor = [Drawing.Color]::White
   $body.Dock = 'Fill'
   $lines = @(
-    "$($labels.previous)    $($preview.before.name)  $($preview.before.version)"
+    "$($labels.previous)    $(if ($preview.before.id) { $preview.before.name } else { $labels.blank })  $($preview.before.version)"
     "$($labels.next)    $($preview.name)   [$($preview.id)]  $($preview.version)"
     "SHA-256   $($preview.sha256)"
   )

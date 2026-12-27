@@ -2,6 +2,7 @@
 
 ## 0.4.0
 
+- Request up to six field values at use time without saving them in exported packs.
 - Add bilingual offline Studio with highlighted previews, pack authoring and import/export.
 - Ship engineering and support samples with fourteen deterministic checks. Add testing and explanation presets and optional keyword selection.
 - Review team instructions before import, check version and digest, apply per user and keep one rollback snapshot.

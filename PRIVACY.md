@@ -6,7 +6,7 @@ Prompt Lens 在本地运行，不集成遥测、云端优化、账号、自动�
 
 | Surface | What it uses | What persists |
 | --- | --- | --- |
-| Windows | Foreground window identity and accessibility metadata to identify the supported composer. Reads focused plain text on action and compares it during undo availability. | Personal templates, local pack state including one rollback snapshot, language and operational logs. Draft and undo values live in memory. |
+| Windows | Foreground window identity and accessibility metadata to identify the supported composer. Reads focused plain text on action and compares it during undo availability. | Personal templates, local pack state including one rollback snapshot, language and operational logs. Draft and undo values live in memory. Field values become part of the draft, never part of the saved pack. |
 | Studio | Draft, template text and files explicitly opened in the page. Export serializes the template pack only. | Browser language and built-in selection when storage is available. Explicit downloads and copies go to your chosen folder or clipboard. |
 | CLI | Explicit file paths, standard input and settings. | Files requested by the caller. Preview outputs the instructions. Protect shell history, redirection and deployment logs. |
 

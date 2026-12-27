@@ -1,6 +1,7 @@
 export const messages = {
   zh: {
     lab: '草稿预览',
+    services: '团队定制与部署 · GitHub ↗',
     packs: '团队模板包',
     headline: '打磨下一条指令',
     local: '本机处理',
@@ -22,6 +23,8 @@ export const messages = {
     contents: '模板列表',
     add: '+ 添加',
     editor: '编辑模板',
+    fieldHint: '需要每次填写项目名？在指令中加入 {{field:项目名}}。最多六个字段，填写值不会导出。',
+    missing: '请填写模板字段，每项不超过 160 个字符。',
     remove: '移除',
     name: '模板名称',
     instruction: '指令正文',
@@ -55,6 +58,7 @@ export const messages = {
   },
   en: {
     lab: 'Draft preview',
+    services: 'Team services · GitHub ↗',
     packs: 'Team packs',
     headline: 'Refine your next request',
     local: 'On this device',
@@ -76,6 +80,9 @@ export const messages = {
     contents: 'Templates',
     add: '+ Add',
     editor: 'Edit template',
+    fieldHint:
+      'Add {{field:project}} to ask for a project name on use. Up to six fields. Entered values stay out of exports.',
+    missing: 'Fill in each field with up to 160 characters.',
     remove: 'Remove',
     name: 'Template name',
     instruction: 'Instruction',

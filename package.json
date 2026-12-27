@@ -20,6 +20,12 @@
     "companion:selftest": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File scripts/windows-companion.ps1 -SelfTest"
   },
   "license": "MIT",
-  "devDependencies": { "esbuild": "0.28.2", "playwright-core":"1.66.1" },
-  "engines": { "node": ">=20" }
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

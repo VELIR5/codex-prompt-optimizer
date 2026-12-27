@@ -64,6 +64,7 @@
                 ><button class="link" id="sample" data-t="sample"></button>
               </div>
               <textarea id="input" rows="6" spellcheck="false" data-placeholder="placeholder"></textarea>
+              <div id="variables" class="fields" hidden></div>
               <div class="row actions">
                 <span id="count"></span>
                 <button class="primary" id="optimize">
@@ -134,6 +135,7 @@
               ><span data-t="instruction"></span
               ><textarea id="instruction" rows="5" maxlength="4000"></textarea>
             </label>
+            <p class="note" data-t="fieldHint"></p>
             <details id="translation">
               <summary data-t="english"></summary>
               <label>English name<input id="name-en" maxlength="80" /></label>
@@ -151,7 +153,17 @@
         <p class="note" data-t="how"></p>
       </section>
     </main>
-    <footer><span>VELIR5 / Prompt Lens 0.4.0</span><span data-t="footer"></span></footer>
+    <footer>
+      <span>VELIR5 / Prompt Lens 0.4.0</span>
+      <span data-t="footer"></span>
+      <a
+        id="team-link"
+        data-t="services"
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerpolicy="no-referrer"
+      ></a>
+    </footer>
     <script type="module" src="panel.mjs"></script>
   </body>
 </html>

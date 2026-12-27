@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_TEXT, parseConfig, resolveTemplate } from '../src/config.mjs';
 import { optimizePrompt } from '../src/optimizer.mjs';
 import { readState, resolveActive } from './team-store.mjs';
+import { fieldsFor } from '../src/pack.mjs';
 
 const USAGE =
   'Usage: optimize-cli.mjs --input <file> --output <file> [--config <file>] | --init-config <file>';
@@ -82,9 +83,13 @@ export async function main(argv) {
   } else {
     input = (await readFile(args.input, 'utf8')).replace(/^\uFEFF/, '');
   }
-  const { template, instruction, language, warning } = await loadTemplate(args.config);
+  const { name, template, instruction, language, warning } = await loadTemplate(args.config);
   const text = optimizePrompt(input, template, { language, instruction });
-  const output = JSON.stringify({ text, warning });
+  const slots =
+    name.startsWith('team/') && instruction && text !== input.replace(/\r\n?/g, '\n') && text
+      ? fieldsFor(instruction).map((s) => ({ ...s, offset: s.offset + text.indexOf(instruction) }))
+      : [];
+  const output = JSON.stringify({ text, warning, slots });
   if (pipe) process.stdout.write(output);
   else await writeFile(args.output, output, 'utf8');
 }
