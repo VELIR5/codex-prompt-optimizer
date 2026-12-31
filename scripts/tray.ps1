@@ -10,6 +10,34 @@ function Invoke-TeamAction([string[]]$Options) {
   return ($result | ConvertFrom-Json)
 }
 
+function Set-LensDialogStyle($Window, $Primary, $Secondary) {
+  $Window.Text = 'Prompt Lens   /   ' + $Window.Text
+  if ($script:tray -and $script:tray.Icon) { $Window.Icon = $script:tray.Icon }
+  if ([Windows.Forms.SystemInformation]::HighContrast) {
+    $Window.BackColor = [Drawing.SystemColors]::Window
+    $Window.ForeColor = [Drawing.SystemColors]::WindowText
+    foreach ($child in $Window.Controls) {
+      if ($child -is [Windows.Forms.TextBox]) { $child.BackColor = [Drawing.SystemColors]::Window }
+    }
+    return
+  }
+  $Window.ForeColor = [Drawing.Color]::FromArgb(32,34,56)
+  foreach ($action in $Primary,$Secondary) {
+    $action.FlatStyle = 'Flat'
+    $action.Cursor = [Windows.Forms.Cursors]::Hand
+    $action.FlatAppearance.BorderColor = [Drawing.Color]::FromArgb(214,216,230)
+  }
+  $Primary.FlatAppearance.BorderSize = 0
+  $Primary.FlatAppearance.MouseOverBackColor = [Drawing.Color]::FromArgb(67,59,139)
+  $Primary.Add_EnabledChanged({
+    param($sender,$evt)
+    $sender.BackColor = if ($sender.Enabled) { [Drawing.Color]::FromArgb(40,36,82) } else { [Drawing.Color]::FromArgb(227,229,238) }
+  })
+  $Primary.BackColor = if ($Primary.Enabled) { [Drawing.Color]::FromArgb(40,36,82) } else { [Drawing.Color]::FromArgb(227,229,238) }
+  $Primary.ForeColor = [Drawing.Color]::White
+  $Secondary.BackColor = [Drawing.Color]::White
+}
+
 function New-FieldDialog($slots) {
   $dialog = New-Object Windows.Forms.Form
   $dialog.Text = $labels.fields
@@ -68,6 +96,7 @@ function New-FieldDialog($slots) {
   $dialog.Controls.AddRange(@($flow,$buttons))
   $dialog.AcceptButton = $ok
   $dialog.CancelButton = $cancel
+  Set-LensDialogStyle $dialog $ok $cancel
   $dialog.Add_Shown({
     param($sender,$evt)
     $sender.Tag.Values | Select-Object -First 1 | ForEach-Object { [void]$_.Focus() }
@@ -126,6 +155,7 @@ function New-DraftPreview([string]$Draft) {
   $actions.Controls.AddRange(@($apply,$cancel))
   $dialog.CancelButton = $cancel
   $dialog.Controls.AddRange(@($view,$actions,$info))
+  Set-LensDialogStyle $dialog $apply $cancel
   return $dialog
 }
 
@@ -199,6 +229,7 @@ function New-PackReview($preview) {
   $actions.Controls.AddRange(@($import,$cancel))
   $dialog.CancelButton = $cancel
   $dialog.Controls.AddRange(@($body,$confirm,$actions,$heading))
+  Set-LensDialogStyle $dialog $import $cancel
   return $dialog
 }
 

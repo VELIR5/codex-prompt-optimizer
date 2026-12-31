@@ -27,11 +27,15 @@ try {
       if (!req.url().startsWith(offline ? 'file:' : 'http://127.0.0.1:'))
         errors.push('Unexpected request');
     });
-    await page.goto(
-      offline
-        ? pathToFileURL(resolve('output/studio/Prompt-Lens-Studio.html')).href
-        : 'http://127.0.0.1:' + server.address().port,
-    );
+    const url = offline
+      ? pathToFileURL(resolve('output/studio/Prompt-Lens-Studio.html')).href
+      : 'http://127.0.0.1:' + server.address().port;
+    console.log('Checking',offline?'offline HTML':'loopback preview');
+    const response = await page.goto(url, {waitUntil:'load',timeout:30000});
+    if(!offline) assert.equal(response?.status(),200);
+    assert.equal(await page.title(),'Prompt Lens Studio', 'Studio did not load');
+    assert.deepEqual(errors,[]);
+    await page.waitForFunction(()=>document.querySelectorAll('#library .choice').length>0);
     await page.click('#sample');
     assert.match(await page.getAttribute('#team-link', 'href'), /docs\/TEAMS\.zh-CN\.md$/);
     await page.click('#optimize');
