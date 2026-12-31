@@ -6,7 +6,8 @@ param(
   [string]$Settings = (Join-Path $env:APPDATA 'PromptLens'),
   [switch]$Replace,
   [switch]$ReviewOnly,
-  [string]$Template
+  [string]$Template,
+  [string]$Cases
 )
 $ErrorActionPreference = 'Stop'
 $node = Join-Path (Split-Path -Parent $PSScriptRoot) 'runtime/node.exe'
@@ -22,7 +23,9 @@ function Invoke-PackCommand([string[]]$Options) {
   if ($LASTEXITCODE) { throw "Pack command failed ($($Options[0])). No further deployment actions were attempted." }
   return ($output | ConvertFrom-Json)
 }
-$preview = Invoke-PackCommand @('preview',$file,'--sha256',$Sha256)
+$review = @('preview',$file,'--sha256',$Sha256)
+if ($Cases) { $review += @('--cases',(Resolve-Path -LiteralPath $Cases).Path) }
+$preview = Invoke-PackCommand $review
 if ($ReviewOnly) { $preview | ConvertTo-Json -Depth 10; return }
 if ($Template -and !($preview.rows | Where-Object { $_.after.id -ceq $Template })) { throw 'Unknown template ID.' }
 if ($preview.change -eq 'replace' -and !$Replace) { throw 'Different pack ID. Review the pack and use -Replace to confirm.' }

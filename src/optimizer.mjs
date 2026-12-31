@@ -67,24 +67,41 @@ export const TEMPLATES = {
   },
 };
 
-// Explicit actions take precedence over incidental nouns. Do not inspect pasted code.
+// Prefer an explicit scope over an incidental or negated action. A plan that
+// also requests delivery must not be narrowed to the plan-only preset.
 export function matchTemplate(input) {
   const line = String(input)
-    .split(/\r?\n|```/u, 1)[0]
-    .slice(0, 480);
+    .slice(0, 480)
+    .split(/[\r\n]|```/u, 1)[0]
+    .replace(/`[^`]*`/gu, ' ')
+    .trim();
+  if (/只(?:做)?(?:分析|排查|诊断)|仅(?:做)?分析|\b(?:diagnos(?:is|e)|analy[sz]e) only\b/iu.test(line))
+    return 'debug';
+  if (/只(?:需|要)?(?:解释|讲解)|\b(?:just|only) explain\b/iu.test(line)) return 'explain';
+  if (/只做规划|只给方案|只列步骤|\bplan only\b/iu.test(line)) return 'plan';
+  const actions = line
+    .replace(
+      /(?:不要|无需|禁止|不必|别|不需要|不做|不用)\s*(?:再|先|直接)?\s*(?:写|添加|补充|设计)?(?:单元|集成|回归)?(?:测试|开发|修改|实现|修复|重构|审查|评审|翻译|解释|规划|排查)/gu,
+      ' ',
+    )
+    .replace(
+      /\b(?:do not|don't|don’t|never|avoid|without|skip|no)\s+(?:add(?:ing)? |writ(?:e|ing) )?(?:tests?|review|fix(?:ing)?|refactor(?:ing)?|implement(?:ing)?|build(?:ing)?|rewrite|plan)\b/giu,
+      ' ',
+    );
+  const delivery = /实现|修复|重构|开发|做一个|\b(implement|build|fix|refactor)\b/iu;
+  if (/先规划|^plan\b/iu.test(actions)) return delivery.test(actions) ? 'task' : 'plan';
   for (const [key, pattern] of [
-    ['plan', /只做规划|只给方案|先规划|只列步骤|\bplan only\b|^plan\b/iu],
     ['writing', /润色|改写|翻译|校对|\b(rewrite|polish|translate|proofread)\b/iu],
     ['review', /代码审查|审查|评审|\breview\b/iu],
+    ['explain', /讲解|解释|原理|\b(explain|how does)\b/iu],
+    ['debug', /为什么|诊断|查原因|排查|定位|\b(debug|diagnose|why|troubleshoot)\b/iu],
+    ['coding', delivery],
     [
       'test',
       /(?:补充|添加|写|设计)(?:单元|回归|集成)?测试|\b(?:write|add|design) (?:unit |regression )?tests?\b/iu,
     ],
-    ['debug', /为什么|诊断|查原因|排查|定位|\b(debug|diagnose|why|troubleshoot)\b/iu],
-    ['explain', /讲解|解释|原理|\b(explain|how does)\b/iu],
-    ['coding', /实现|修复|重构|开发|做一个|\b(implement|build|fix|refactor)\b/iu],
   ])
-    if (pattern.test(line)) return key;
+    if (pattern.test(actions)) return key;
   return 'task';
 }
 

@@ -7,8 +7,8 @@ import { checkCases } from './acceptance.mjs';
 const help = [
   'Prompt Lens | team packs',
   '  validate FILE [--cases FILE]',
-  '  preview FILE --dir DIR',
-  '  apply FILE --sha256 HEX --dir DIR [--replace] [--revision ID] [--activate ID]',
+  '  preview FILE --dir DIR [--sha256 HEX] [--cases FILE]',
+  '  apply FILE --sha256 HEX --dir DIR [--replace] [--revision ID] [--activate ID] [--cases FILE]',
   '  status | rollback | select KEY | language zh|en|default  --dir DIR',
   'Use default as KEY for personal settings, or team/ID for a team template.',
 ].join('\n');
@@ -31,7 +31,8 @@ export async function run(argv) {
       Object.hasOwn(options, flag.slice(2))
     )
       throw new Error('Invalid or duplicate flag.');
-    if (flag === '--cases' && action !== 'validate') throw new Error('Cases require validate.');
+    if (['--cases', '--sha256'].includes(flag) && !['validate', 'preview', 'apply'].includes(action))
+      throw new Error('Flag requires a pack file.');
     if (['--replace', '--activate'].includes(flag) && action !== 'apply')
       throw new Error('Flag requires apply.');
     const value = flag === '--replace' ? true : rest.shift();
@@ -56,6 +57,13 @@ export async function run(argv) {
     return { id: pack.id, version: pack.version, templates: pack.templates.length, sha256, cases };
   }
   if (!options.dir) throw new Error('Specify the settings directory with --dir.');
+  if (options.cases) {
+    const { pack, sha256 } = await readPack(options.file, options.sha256);
+    await checkCases(pack, options.cases);
+    // Pin the bytes just tested even if the source changes during validation.
+    if (action === 'preview') options.sha256 = sha256;
+    else if (!options.sha256) throw new Error('Applying a pack requires --sha256.');
+  }
   if (action === 'status')
     return describe(options.dir, options.config || join(options.dir, 'templates.json'));
   return update(options.dir, action, options);

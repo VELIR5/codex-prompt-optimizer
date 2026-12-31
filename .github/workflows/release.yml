@@ -24,6 +24,15 @@ jobs:
       - run: npm run studio:test
       - run: ./scripts/package-windows.ps1
       - run: ./scripts/installer-smoke.ps1
+      - name: Check release files against the manifest
+        run: |
+          $files = Get-Content output/dist/SHA256SUMS.txt
+          if ($files.Count -ne 3) { throw 'Incomplete manifest' }
+          foreach ($line in $files) {
+            $expected,$name = $line -split '  '
+            if ($name -notmatch '^Prompt-Lens-(Setup-x64\.exe|Portable-x64\.zip|Studio\.html)$') { throw 'Unexpected asset' }
+            if ((Get-FileHash -LiteralPath "output/dist/$name").Hash -ne $expected) { throw "Mismatch for $name" }
+          }
       - name: Publish tested files
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { parsePack } from '../src/pack.mjs';
 import { startServer } from './serve.mjs';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 
 const folder = await mkdtemp(join(tmpdir(), 'lens-studio-'));
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -38,6 +39,8 @@ try {
     assert.ok((await page.textContent('#output')).endsWith(draft));
     await page.click('#pack-nav');
     await page.click('#engineering');
+    await page.click('#check-sample');
+    assert.equal(await page.textContent('#check-summary'), '通过 8 / 8');
     await page.click('#try');
     assert.ok((await page.textContent('#output')).includes('失败路径'));
     assert.equal(await page.textContent('#selection'), '缺陷分诊');
@@ -61,8 +64,40 @@ try {
     await page.press('#input', 'Control+Enter');
     assert.ok((await page.textContent('#output')).includes('private-draft-123'));
     await page.click('#pack-nav');
-    await page.fill('#version', '1.1.0');
     await page.fill('#instruction-en', 'Analyze {{field:project}} and report {{field:project}} risks.');
+    assert.equal(await page.textContent('#check-summary'), '');
+    await page.click('#check-sample');
+    assert.equal(await page.textContent('#check-summary'), 'Passed 7 / 8');
+    await page.setInputFiles('#case-file', {
+      name: 'sample.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            id: 'demo',
+            language: 'en',
+            template: 'triage',
+            draft: 'private-input',
+            fields: { project: 'demo-value' },
+            includes: ['Analyze demo-value'],
+          },
+        ]),
+      ),
+    });
+    await page.waitForFunction(
+      () => document.getElementById('check-summary').textContent === 'Passed 1 / 1',
+    );
+    assert.doesNotMatch(await page.textContent('#check-list'), /demo-value|private-input/);
+    await page.click('#export');
+    assert.ok(await page.isVisible('#version-warning'));
+    assert.ok(await page.isHidden('#download'));
+    await page.click('#changes-label');
+    await page.waitForSelector('#change-list pre');
+    assert.match(await page.textContent('#change-list'), /report \{\{field:project\}\}/);
+    await page.click('#bump');
+    assert.equal(await page.inputValue('#version'), '1.0.1');
+    await page.fill('#version', '1.1.0');
+    await page.click('#changes-label');
     await page.click('#try');
     assert.ok(await page.isHidden('#result'));
     assert.equal(await page.locator('#variables input').count(), 1);
@@ -77,8 +112,18 @@ try {
     await (await download).saveAs(path);
     const raw = await readFile(path, 'utf8');
     assert.ok(!raw.includes('private-draft-123'));
+    assert.doesNotMatch(raw, /demo-value|private-input/);
     assert.ok(!raw.includes('project-secret') && raw.includes('{{field:project}}'));
     assert.equal(parsePack(raw).version, '1.1.0');
+    const checksum = createHash('sha256').update(raw).digest('hex');
+    await page.waitForFunction(
+      (expected) => document.querySelector('#checksum').textContent.endsWith(expected),
+      checksum,
+    );
+    await page.click('#new'); // Default dialog dismissal must not discard a pending export.
+    assert.equal(await page.inputValue('#version'), '1.1.0');
+    await page.click('#confirm-save');
+    assert.ok(await page.isHidden('#dirty'));
     await page.click('#new');
     await page.setInputFiles('#file', path);
     await page.waitForFunction(() => document.getElementById('version').value === '1.1.0');
@@ -91,6 +136,12 @@ try {
       document.getElementById('pack-status').textContent.includes('Invalid pack'),
     );
     assert.equal(await page.inputValue('#version'), '1.1.0');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.click('#remove');
+    assert.equal(await page.locator('#pack-items button').count(), 3);
+    await page.click('#undo-remove');
+    assert.equal(await page.locator('#pack-items button').count(), 4);
+    assert.match(await page.inputValue('#instruction-en'), /project/);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 360, height: 780 });
     for (const id of ['#pack-nav', '#lab-nav']) {
@@ -99,6 +150,12 @@ try {
     }
     await page.fill('#search', 'Debugging');
     await page.locator('#library button').first().click();
+    await page.click('#clear-search');
+    assert.equal(await page.inputValue('#search'), '');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.click('#clear-draft');
+    assert.equal(await page.inputValue('#input'), '');
+    assert.equal(await page.textContent('#output'), '');
     if (offline) await page.screenshot({ path: 'output/playwright/mobile.png', fullPage: true });
     await context.close();
   }

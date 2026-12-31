@@ -25,11 +25,15 @@ For portable installations, set `$base` to the extracted directory, `$settings =
 
 便携版将 `$base` 设为解压目录，设置 `$settings = Join-Path $base 'data'` 并切换到解压目录。升级前备份旧版本和配置。安装程序退出码 10 表示实例仍在运行，11 表示系统不匹配，12 表示写入或替换未完成。请保留旧目录，核对权限和剩余空间再重试。
 
+Setup exit code 13 means the installed version is newer. Upgrades retain existing sign-in and desktop shortcut preferences.
+
+退出码 13 表示已安装更新版本。升级沿用当前登录启动和桌面快捷方式选择。
+
 ## 2. Review a pack / 审阅模板包
 
-Use `{{field:project}}` in a pack instruction for an interactive field. Per language, at most six distinct names and 24 occurrences are allowed. Each name takes 1–32 letters (ASCII or Han), digits, hyphens or underscores. Only the desktop companion and Studio collect values. Cases validate the unfilled instructions.
+Use `{{field:project}}` in a pack instruction for an interactive field. Per language, at most six distinct names and 24 occurrences are allowed. Each name takes 1–32 letters (ASCII or Han), digits, hyphens or underscores. Cases can supply synthetic values.
 
-模板指令中可以加入 `{{field:项目名}}`。每种语言最多六个不同字段，合计出现不超过 24 次，名称可用 1 至 32 个汉字、英文字母、数字、连字符或下划线。桌面端与 Studio 在使用时填写。命令行验收针对未填值的原始指令。
+模板指令中可以加入 `{{field:项目名}}`。每种语言最多六个不同字段，合计出现不超过 24 次，名称可用 1 至 32 个汉字、英文字母、数字、连字符或下划线。桌面端与 Studio 在使用时填写。命令行验收也可提供虚构的字段值。
 
 A pack is UTF-8 JSON with a maximum size of 256 KiB. Use Studio for authoring or edit the bundled examples. Each contains a pack ID, a name, a numeric three-part version and 1–50 templates. IDs are unique within the pack, start with a lowercase letter and permit lowercase letters, digits and hyphens up to 48 characters. Keep names within 80 and each instruction within 4,000 UTF-16 units. Optional English variants use `nameEn` and `instructionEn`. IDs remain stable across updates. A changed pack needs a higher version. The first installation has no team selection unless an administrator specifies one.
 
@@ -38,9 +42,10 @@ A pack is UTF-8 JSON with a maximum size of 256 KiB. Use Studio for authoring or
 ```powershell
 $pack = (Resolve-Path '.\packs\engineering.json').Path
 .\runtime\node.exe .\scripts\team.mjs validate $pack --cases .\packs\engineering.cases.json
+$cases = (Resolve-Path '.\packs\engineering.cases.json').Path
 $approved = Read-Host 'Approved pack SHA-256'
-.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -ReviewOnly
-.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -WhatIf
+.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -Cases $cases -ReviewOnly
+.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -Cases $cases -WhatIf
 ```
 
 The optional cases file checks required and forbidden phrases in the added instructions, exact draft preservation after newline normalization and repeat runs. It does not measure model quality. Use fictional inputs and generic case IDs. Review emits the full instructions. Keep the output out of shared logging systems. Distribute reviewed bytes and a separately confirmed SHA-256.
@@ -49,8 +54,26 @@ The optional cases file checks required and forbidden phrases in the added instr
 
 ## 3. Apply and verify / 部署与验收
 
+Pass `-Cases` to require successful checks before deployment. Use the same JSON array in Studio, with 1–200 synthetic cases up to 512 KiB. Omit `fields` to check the original placeholders or supply every named field for that language. Keep required phrases in `includes` and forbidden ones in `excludes`.
+
+使用 `-Cases` 时，用例失败将阻止部署。Studio 支持同一份用例文件。JSON 数组包含 1 至 200 条虚构用例，最多 512 KiB。省略 `fields` 会检查原始占位符，填写时需提供该语言版本中的全部字段。下例适用于含有指令「评估 {{field:项目}} 的风险」的自定义模板 `pilot`。
+
+```json
+[
+  {
+    "id": "pilot-zh",
+    "language": "zh",
+    "template": "pilot",
+    "fields": { "项目": "示例" },
+    "draft": "测试 {{ticket}}",
+    "includes": ["评估 示例 的风险"],
+    "excludes": ["直接发布"]
+  }
+]
+```
+
 ```powershell
-.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -Template triage
+.\scripts\deploy-pack.ps1 -Pack $pack -Sha256 $approved -Settings $settings -Cases $cases -Template triage
 .\runtime\node.exe .\scripts\team.mjs status --dir $settings
 ```
 

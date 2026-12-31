@@ -22,13 +22,15 @@ Both Windows builds include Studio and Node.js. They require Windows PowerShell 
 
 1. Focus the Codex message box and type “Signing in redirects users to the home page. Find the cause before changing code.”
 2. Right-click the sparkle or tray icon. Choose **语言 → English**, then **Templates → Debugging**. Refocus your draft. Click the sparkle or press `Ctrl+Alt+O` to add instructions asking for evidence and reproduction steps.
-3. Check the result before sending. While the unchanged editor still has focus, click the arrow or press `Ctrl+Alt+Z` to restore. Edits or focus changes can clear undo.
+3. Hold **Shift** and click the sparkle to preview first. Cancel leaves the original draft intact. While the unchanged editor still has focus, click the arrow or press `Ctrl+Alt+Z` to restore. Edits or focus changes can clear undo.
 
 ![Preview of a bug triage template in offline Studio](docs/en-preview.png)
 
 ## Share a team workflow
 
-Open Studio from the tray. Choose **Team packs → Engineering sample → Bug triage → Try on draft**. Edit the instruction, increment the version and export JSON. **Exports exclude drafts.** Unsaved edits are held in the current page only.
+Open Studio from the tray. Choose **Team packs → Engineering sample → Bug triage → Try on draft**. Edit the instruction, review **Changes**, bump the version and run **Template checks**. You can load your own cases. These check instructions and draft preservation without calling a model.
+
+Export JSON, verify the downloaded file against the displayed SHA-256, then click **Confirm saved**. A canceled download leaves edits protected. **Exports exclude drafts, field values and test cases.** Changes only live in the current page until saved.
 
 Use `{{field:project}}` in a pack instruction to request a project name at use time. Up to six fields of 160 characters each are supported. Entered values stay out of exported packs. Placeholders in the draft remain literal.
 

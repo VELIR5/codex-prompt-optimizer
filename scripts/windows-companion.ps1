@@ -89,16 +89,32 @@ function Initialize-Config {
   if (!(Test-Path -LiteralPath $ConfigPath)) { Invoke-NodeCli -Arguments @($cli, '--init-config', $ConfigPath) | Out-Null }
 }
 
+function Test-LensShortcut([string]$Path) {
+  if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+  return $link.TargetPath -eq $powershellExe -and $link.Arguments -eq $launchArgs
+}
+
+function Test-LensStartup {
+  if (!(Test-Path -LiteralPath $runKey)) { return $false }
+  $command = (Get-Item -LiteralPath $runKey).GetValue($runName)
+  return $command -eq ("`"$powershellExe`" $launchArgs") -or $command -eq ("powershell.exe $launchArgs")
+}
+
 function Get-OptimizedText([string]$text) {
   $json = Invoke-NodeCli -Arguments @($cli, '--input', '-', '--output', '-', '--config', $ConfigPath) -Draft $text
   return ($json | ConvertFrom-Json)
 }
 
 function Remove-LegacyStartup {
-  if (Test-Path -LiteralPath $startupLauncher) { Remove-Item -LiteralPath $startupLauncher -Force }
+  if (Test-LensShortcut $startupLauncher) { Remove-Item -LiteralPath $startupLauncher }
   try {
-    if ((Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and (Get-ScheduledTask -TaskName $legacyTaskName -ErrorAction SilentlyContinue)) {
-      Unregister-ScheduledTask -TaskName $legacyTaskName -Confirm:$false
+    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+      $legacy = Get-ScheduledTask -TaskName $legacyTaskName -TaskPath '\' -ErrorAction SilentlyContinue
+      if ($legacy -and $legacy.Actions.Count -eq 1 -and $legacy.Actions[0].Arguments -eq $launchArgs -and
+          $legacy.Actions[0].Execute -in @('powershell.exe',$powershellExe)) {
+        Unregister-ScheduledTask -InputObject $legacy -Confirm:$false
+      }
     }
   } catch { Write-Host "Could not remove the legacy scheduled task '$legacyTaskName': $($_.Exception.Message)" }
 }
@@ -106,7 +122,8 @@ function Remove-LegacyStartup {
 function Stop-OtherInstances {
   $others = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
       $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match ('(?i)\s-File\s+"?' + [regex]::Escape($PSCommandPath) + '"?(?:\s|$)') -and
-      $_.CommandLine -notmatch '\s-(Install|Uninstall|Configure|SelfTest)\b'
+      $_.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and
+      $_.CommandLine -notmatch '\s-(Install|Uninstall|Configure|SelfTest|UiTest|Portable)\b'
     })
   foreach ($other in $others) {
     Stop-Process -Id $other.ProcessId -Force -ErrorAction SilentlyContinue
@@ -166,8 +183,8 @@ if ($Configure) {
 
 if ($Uninstall) {
   Remove-LegacyStartup
-  if (Test-Path -LiteralPath $desktopLauncher) { Remove-Item -LiteralPath $desktopLauncher -Force }
-  Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+  if (Test-LensShortcut $desktopLauncher) { Remove-Item -LiteralPath $desktopLauncher }
+  if (Test-LensStartup) { Remove-ItemProperty -LiteralPath $runKey -Name $runName }
   $stopped = Stop-OtherInstances
   Write-Host "Prompt Lens removed from startup (stopped $stopped running instance(s)). Templates in $dataDir were kept."
   exit 0
@@ -175,6 +192,12 @@ if ($Uninstall) {
 
 if ($Install) {
   if (!(Resolve-Node)) { throw 'Install Node.js 20+ first.' }
+  if ((Test-Path -LiteralPath $desktopLauncher) -and !(Test-LensShortcut $desktopLauncher)) {
+    throw 'A different shortcut already uses Prompt Lens.lnk. No changes made.'
+  }
+  if ((Test-Path -LiteralPath $runKey) -and ((Get-Item -LiteralPath $runKey).GetValueNames() -contains $runName) -and !(Test-LensStartup)) {
+    throw 'Another installation owns the PromptLens startup entry. No changes made.'
+  }
   Initialize-Config
   Remove-LegacyStartup
   $shell = New-Object -ComObject WScript.Shell
@@ -185,6 +208,7 @@ if ($Install) {
   $shortcut.WindowStyle = 7
   $shortcut.Save()
   # Single autostart mechanism: the per-user Run key (the Startup-folder shortcut is no longer used).
+  if (!(Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey | Out-Null }
   New-ItemProperty -Path $runKey -Name $runName -Value "`"$powershellExe`" $launchArgs" -PropertyType String -Force | Out-Null
   Stop-OtherInstances | Out-Null
   $child = Start-Process -FilePath $powershellExe -ArgumentList $launchArgs -WindowStyle Hidden -PassThru
@@ -257,6 +281,16 @@ function Show-Notice([string]$message, [string]$level = 'Info') {
   $script:tray.ShowBalloonTip(4000)
 }
 
+function Test-ComposerGeometry($box,$bounds,$send) {
+  if (!$send -or $box.IsEmpty -or $bounds.IsEmpty -or $send.IsEmpty) { return $false }
+  # An inline message editor can have the whole transcript as its parent.
+  # Do not pair it with the bottom toolbar or a button from a different pane.
+  $gap = $send.Top - $box.Bottom
+  return $send.Height -gt 0 -and $gap -ge -2 -and $gap -le $send.Height * 1.5 -and
+    $send.Right -ge $box.Right - $send.Width -and $send.Right -le $box.Right + $send.Width -and
+    $bounds.Bottom -ge $send.Bottom - 2 -and $bounds.Bottom -le $send.Bottom + $send.Height * 1.5
+}
+
 function Get-Composer {
   $window = [PromptLensNative]::GetForegroundWindow()
   if (!$window.ToInt64()) { return }
@@ -271,23 +305,33 @@ function Get-Composer {
       $editor.Current.IsPassword -or $editor.Current.IsOffscreen -or !$editor.Current.HasKeyboardFocus) { return }
   $parent = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($editor)
   if (!$parent) { return }
+  $box = $editor.Current.BoundingRectangle
+  $bounds = $parent.Current.BoundingRectangle
+  if ($box.IsEmpty -or $bounds.IsEmpty -or $bounds.Bottom -le $box.Bottom) { return }
+  $siblings = $parent.FindAll([Windows.Automation.TreeScope]::Descendants,
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit))
+  foreach ($other in $siblings) {
+    if (!$other.Current.IsOffscreen -and $other.Current.ClassName -match '(^| )ProseMirror( |$)' -and
+      ![Windows.Automation.Automation]::Compare($other,$editor)) { return }
+  }
   # Reject unrelated web editors in embedded browser panes.
   $send = $null
   foreach ($control in $parent.FindAll([Windows.Automation.TreeScope]::Descendants,
     [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))) {
     if ($control.Current.ClassName -match 'size-token-button-composer' -and !$control.Current.IsOffscreen) {
       $rect = $control.Current.BoundingRectangle
-      if (!$rect.IsEmpty -and (!$send -or $rect.Right -gt $send.Right)) { $send = $rect }
+      if ((Test-ComposerGeometry $box $bounds $rect) -and (!$send -or $rect.Right -gt $send.Right)) { $send = $rect }
     }
   }
   if (!$send) { return }
-  $box = $editor.Current.BoundingRectangle
-  $bounds = $parent.Current.BoundingRectangle
-  if ($box.IsEmpty -or $bounds.IsEmpty -or $bounds.Bottom -le $box.Bottom) { return }
   $pattern = $editor.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
   if ($pattern.Current.IsReadOnly) { return }
+  $windowBounds = [Windows.Automation.AutomationElement]::FromHandle($window).Current.BoundingRectangle
+  if ($windowBounds.IsEmpty) { return }
   return @{
     Key = "$window/" + ($editor.GetRuntimeId() -join '.')
+    WindowRight = $windowBounds.Right
+    WindowTop = $windowBounds.Top
     Value = $pattern
     Bounds = $bounds
     Box = $box
@@ -297,17 +341,17 @@ function Get-Composer {
 
 function Get-Anchor($target) {
   $last = $target.Send
-  if (!$last -or $last.Top -lt $target.Box.Bottom -or $last.Right -lt $target.Box.Right - 16) { return }
+  if (!(Test-ComposerGeometry $target.Box $target.Bounds $last)) { return }
   $size = [int][Math]::Min(48.0, [Math]::Max(22.0, $last.Height * 0.78))
   $left = [int]($last.Right + $last.Height * 0.24)
   $top = [int]($last.Top + ($last.Height - $size) / 2)
   $screen = [Windows.Forms.Screen]::FromPoint([Drawing.Point]::new([int]$last.Left,[int]$last.Top)).WorkingArea
-  if ($left + $size -gt $screen.Right) {
+  if ($left + $size -gt $screen.Right -or $left + $size -gt $target.WindowRight) {
     $left = [int]($last.Right - $size)
     $top = [int]($target.Bounds.Top - $size - 4)
   }
   $anchor = [Drawing.Rectangle]::new($left,$top,$size,$size)
-  if ($screen.Contains($anchor)) { return $anchor }
+  if ($screen.Contains($anchor) -and $top -ge $target.WindowTop) { return $anchor }
 }
 
 function Set-RestoreState($original, $optimized, $key) {
@@ -320,12 +364,23 @@ function Set-RestoreState($original, $optimized, $key) {
   }
 }
 
-function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$Mode) {
+function Show-LensDialog($dialog) {
+  try {
+    Set-Shortcuts $false
+    $form.Hide()
+    return $dialog.ShowDialog() -eq 'OK'
+  } finally {
+    # Wait for the host to publish focus again. Do not force-activate a window.
+    Start-Sleep -Milliseconds 120
+  }
+}
+
+function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle','Preview')][string]$Mode) {
   if ($script:busy -or $script:paused) { return }
   $script:busy = $true
   try {
     $target = Get-Composer
-    if (!$target -or ($Mode -eq 'Toggle' -and $target.Key -cne $script:activeKey)) { return }
+    if (!$target -or ($Mode -in 'Toggle','Preview' -and $target.Key -cne $script:activeKey)) { return }
     $text = $target.Value.Current.Value
     if ([string]::IsNullOrWhiteSpace($text)) {
       Set-RestoreState $null $null $null
@@ -339,7 +394,7 @@ function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$
       return
     }
     if ($undo) {
-      if ($Mode -eq 'Optimize') { return }
+      if ($Mode -in 'Optimize','Preview') { Show-Notice $labels.unchanged; return }
       $next = $script:previous
     } else {
       $result = Get-OptimizedText $text
@@ -348,18 +403,20 @@ function Invoke-PromptLens([ValidateSet('Optimize','Restore','Toggle')][string]$
       if ($result.slots.Count) {
         $dialog = New-FieldDialog $result.slots
         try {
-          Set-Shortcuts $false
-          $form.Hide()
-          if ($dialog.ShowDialog() -ne 'OK') { return }
+          if (!(Show-LensDialog $dialog)) { return }
           $next = Expand-LensFields $result $dialog.Tag
         } finally {
           $dialog.Dispose()
-          # Let Chromium publish the restored focus before validating the draft.
-          Start-Sleep -Milliseconds 120
         }
       }
     }
     if (!$next -or [string]::Equals($text,$next,[StringComparison]::Ordinal)) { Show-Notice $labels.unchanged; return }
+    if ($Mode -eq 'Preview') {
+      $dialog = New-DraftPreview $next
+      try {
+        if (!(Show-LensDialog $dialog)) { return }
+      } finally { $dialog.Dispose() }
+    }
     $current = Get-Composer
     if (!$current -or $target.Key -cne $current.Key -or ![string]::Equals($text, $current.Value.Current.Value, [StringComparison]::Ordinal)) {
       Show-Notice $labels.changed 'Warning'
@@ -456,7 +513,9 @@ try {
     Draw-PromptLensMark $paintArgs.Graphics ([bool]$script:previous)
   })
   $form.Add_MouseClick({ param($control,$click)
-    if ($click.Button -eq 'Left') { Invoke-PromptLens Toggle }
+    if ($click.Button -eq 'Left' -and ([Windows.Forms.Control]::ModifierKeys -band [Windows.Forms.Keys]::Shift)) {
+      Invoke-PromptLens Preview
+    } elseif ($click.Button -eq 'Left') { Invoke-PromptLens Toggle }
     elseif ($click.Button -eq 'Right' -and $menu) { $menu.Show([Windows.Forms.Cursor]::Position) }
   })
   $form.Add_Hotkey({ param($control,$eventArgs)
@@ -466,6 +525,13 @@ try {
 
   if ($UiTest) {
     # Exercise real form handlers against an isolated draft, without registering hotkeys.
+    $box = [Windows.Rect]::new(548,1384,1424,80)
+    $bounds = [Windows.Rect]::new(524,1292,1472,260)
+    $send = [Windows.Rect]::new(1924,1480,56,56)
+    if (!(Test-ComposerGeometry $box $bounds $send)) { throw 'Valid composer rejected' }
+    $inline = [Windows.Rect]::new(550,968,1420,80)
+    if (Test-ComposerGeometry $inline $bounds $send) { throw 'Inline editor incorrectly matched' }
+    if (Test-ComposerGeometry $box $bounds ([Windows.Rect]::new(124,1480,56,56))) { throw 'Another pane incorrectly matched' }
     $script:activeKey = 'test'
     $script:fixture = [pscustomobject]@{ Current = @{ Value = 'draft' } }
     $script:fixture | Add-Member ScriptMethod SetValue { param($value) $this.Current.Value = $value }
@@ -488,11 +554,36 @@ try {
     $edited = $script:fixture.Current.Value
     Invoke-PromptLens Restore
     if ($script:fixture.Current.Value -cne $edited) { throw 'Lost a manual edit.' }
+    $script:fixture.Current.Value = 'preview me'
+    $script:decision = 'Cancel'
+    function Show-LensDialog($dialog) {
+      $view = $dialog.Controls | Where-Object { $_ -is [Windows.Forms.TextBox] }
+      if (!$view.ReadOnly -or !$view.Text.EndsWith('preview me')) { throw 'Preview text mismatch' }
+      if ($script:decision -eq 'Edit') { $script:fixture.Current.Value = 'newer draft' }
+      return $script:decision -ne 'Cancel'
+    }
+    Invoke-PromptLens Preview
+    if ($script:fixture.Current.Value -cne 'preview me') { throw 'Cancel wrote into draft' }
+    $script:decision = 'Edit'
+    Invoke-PromptLens Preview
+    if ($script:fixture.Current.Value -cne 'newer draft') { throw 'Preview overwrote a new draft' }
+    $script:fixture.Current.Value = 'preview me'
+    $script:decision = 'Apply'
+    Invoke-PromptLens Preview
+    if ($script:previous -cne 'preview me' -or $script:fixture.Current.Value -ceq 'preview me') { throw 'Preview was not applied' }
+    Invoke-PromptLens Restore
+    if ($script:fixture.Current.Value -cne 'preview me') { throw 'Preview restore failed' }
+    Write-Host 'Preview cancel, stale draft, apply and restore passed.'
     $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('lens-team-' + [guid]::NewGuid().ToString('N'))
     $script:teamDir = $fixtureRoot
     $ConfigPath = Join-Path $fixtureRoot 'templates.json'
     $testMenu = New-Object Windows.Forms.ContextMenuStrip
     try {
+      $script:tray = New-Object Windows.Forms.NotifyIcon
+      foreach ($locale in 'zh','en') {
+        $script:labels = $strings.$locale
+        Set-TrayHint
+      }
       Initialize-Config
       $fieldPath = Join-Path $fixtureRoot 'test.json'
       [IO.File]::WriteAllText($fieldPath,'{"format":"prompt-lens/v1","id":"sample","name":"QA","version":"1.0.0","templates":[{"id":"demo","name":"Team","instruction":"For {{field:id}} and {{field:id}}"}]}')
@@ -583,7 +674,12 @@ try {
         $circle.Dispose()
       }
       if (!$form.Visible) { $form.Show() }
-    } catch { Set-Shortcuts $false; $form.Hide() }
+    } catch {
+      Set-Shortcuts $false
+      $form.Hide()
+      $script:activeKey = $null
+      if ($script:previous) { Set-RestoreState $null $null $null }
+    }
   })
   $timer.Start()
 

@@ -3,8 +3,9 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-!include "StrFunc.nsh"
-${StrStr}
+!include "Sections.nsh"
+!include "Win\COM.nsh"
+!include "WordFunc.nsh"
 !include "${CLEANUP}"
 !define APP "Prompt Lens"
 !define APPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VELIR5.PromptLens"
@@ -52,14 +53,30 @@ LangString failed ${LANG_SIMPCHINESE} "安装失败，请检查磁盘空间和�
   ${EndIf}
 !macroend
 
-Function .onInit
-  ${IfNot} ${RunningX64}
-    SetErrorLevel 11
-    Abort
+!macro RemoveOwnedShortcut path
+  ${If} ${FileExists} "${path}"
+    !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r5 ""
+    ${If} $5 P<> 0
+      ${IUnknown::QueryInterface} $5 '("${IID_IPersistFile}",.r6)'
+      ${If} $6 P<> 0
+        ${IPersistFile::Load} $6 '("${path}",0).r7'
+        ${If} $7 = 0
+          ${IShellLink::GetPath} $5 '(.r8,${NSIS_MAX_STRLEN},0,0).r7'
+          ${If} $7 = 0
+          ${AndIf} $8 == "$INSTDIR\Prompt Lens.exe"
+            Delete "${path}"
+          ${EndIf}
+        ${EndIf}
+        ${IUnknown::Release} $6 ""
+      ${EndIf}
+      ${IUnknown::Release} $5 ""
+    ${EndIf}
   ${EndIf}
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\PromptLens\app"
-  !insertmacro CheckRunning
-FunctionEnd
+!macroend
+
+LangString newer ${LANG_ENGLISH} "A newer version of Prompt Lens is already installed."
+LangString newer ${LANG_SIMPCHINESE} "本机已安装更新版本的 Prompt Lens。"
+Var OwnStartup
 
 Section "$(core)" MainSection
   SectionIn RO
@@ -87,7 +104,10 @@ copy:
   ClearErrors
   Rename "$INSTDIR.next" "$INSTDIR"
   IfErrors recover
+  !insertmacro RemoveOwnedShortcut "$SMPROGRAMS\Prompt Lens.lnk"
+  IfFileExists "$SMPROGRAMS\Prompt Lens.lnk" +2
   CreateShortcut "$SMPROGRAMS\Prompt Lens.lnk" "$INSTDIR\Prompt Lens.exe"
+  !insertmacro RemoveOwnedShortcut "$DESKTOP\Prompt Lens.lnk"
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${APPKEY}" "Publisher" "VELIR5"
@@ -97,10 +117,9 @@ copy:
   WriteRegStr HKCU "${APPKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
-  ReadRegStr $2 HKCU "${RUNKEY}" "PromptLens"
-  ${If} $2 != ""
-    ${StrStr} $3 $2 "$INSTDIR\"
-    ${If} $3 != ""
+  ${If} $OwnStartup == "yes"
+    ReadRegStr $2 HKCU "${RUNKEY}" "PromptLens"
+    ${If} $2 == '"$INSTDIR\Prompt Lens.exe"'
       DeleteRegValue HKCU "${RUNKEY}" "PromptLens"
     ${EndIf}
   ${EndIf}
@@ -119,11 +138,43 @@ done:
 SectionEnd
 
 Section "$(desktop)" DesktopSection
+  IfFileExists "$DESKTOP\Prompt Lens.lnk" +2
   CreateShortcut "$DESKTOP\Prompt Lens.lnk" "$INSTDIR\Prompt Lens.exe"
 SectionEnd
 Section /o "$(startup)" StartupSection
-  WriteRegStr HKCU "${RUNKEY}" "PromptLens" '"$INSTDIR\Prompt Lens.exe"'
+  ReadRegStr $2 HKCU "${RUNKEY}" "PromptLens"
+  ${If} $2 == ""
+    WriteRegStr HKCU "${RUNKEY}" "PromptLens" '"$INSTDIR\Prompt Lens.exe"'
+  ${EndIf}
 SectionEnd
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    SetErrorLevel 11
+    Abort
+  ${EndIf}
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\PromptLens\app"
+  !insertmacro CheckRunning
+  ReadRegStr $2 HKCU "${APPKEY}" "DisplayVersion"
+  ${If} $2 != ""
+    ${VersionCompare} "$2" "${VERSION}" $3
+    ${If} $3 == 1
+      MessageBox MB_ICONSTOP|MB_OK "$(newer)" /SD IDOK
+      SetErrorLevel 13
+      Abort
+    ${EndIf}
+    ${IfNot} ${FileExists} "$DESKTOP\Prompt Lens.lnk"
+      !insertmacro UnselectSection ${DesktopSection}
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $2 HKCU "${RUNKEY}" "PromptLens"
+  ${If} $2 == '"$INSTDIR\Prompt Lens.exe"'
+    StrCpy $OwnStartup "yes"
+    !insertmacro SelectSection ${StartupSection}
+  ${ElseIf} $2 != ""
+    SectionSetFlags ${StartupSection} ${SF_RO}
+  ${EndIf}
+FunctionEnd
 
 Function un.onInit
   ${If} $INSTDIR != "$LOCALAPPDATA\Programs\PromptLens\app"
@@ -137,8 +188,8 @@ Section "Uninstall"
   ${If} $0 == '"$INSTDIR\Prompt Lens.exe"'
     DeleteRegValue HKCU "${RUNKEY}" "PromptLens"
   ${EndIf}
-  Delete "$SMPROGRAMS\Prompt Lens.lnk"
-  Delete "$DESKTOP\Prompt Lens.lnk"
+  !insertmacro RemoveOwnedShortcut "$SMPROGRAMS\Prompt Lens.lnk"
+  !insertmacro RemoveOwnedShortcut "$DESKTOP\Prompt Lens.lnk"
   DeleteRegKey HKCU "${APPKEY}"
   !insertmacro CleanPayload "$INSTDIR"
   RMDir "$LOCALAPPDATA\Programs\PromptLens"

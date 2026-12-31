@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { optimizePrompt } from '../src/optimizer.mjs';
+import { optimizePrompt, matchTemplate } from '../src/optimizer.mjs';
+
+test('auto matching honors explicit limits and keeps combined delivery requests intact', () => {
+  for (const [request, expected] of [
+    ['只分析，不要修复', 'debug'],
+    ['不要写测试，只解释原因', 'explain'],
+    ['先规划再实现完整功能', 'task'],
+    ['Fix login and add tests', 'coding'],
+    ['Plan and implement a dashboard', 'task'],
+    ['不要修复代码', 'task'],
+    ['Do not implement this feature', 'task'],
+    ['Show me `git review`', 'task'],
+    ['先规划测试方案', 'plan'],
+    ['Explain the build process', 'explain'],
+  ])
+    assert.equal(matchTemplate(request), expected, request);
+});
 
 test('returns empty for blank input', () => assert.equal(optimizePrompt('  '), ''));
 
@@ -19,7 +35,11 @@ test('adds task structure and preserves request', () => {
   assert.match(result, /边界/);
 });
 
-test('supports English output', () => assert.match(optimizePrompt('fix login', 'review', { language: 'en' }), /You are an expert assistant/));
+test('supports English output', () =>
+  assert.match(
+    optimizePrompt('fix login', 'review', { language: 'en' }),
+    /You are an expert assistant/,
+  ));
 
 test('does not mutate the source string', () => {
   const source = '  ship this feature  ';
@@ -39,8 +59,16 @@ test('normalizes CRLF line endings', () => {
 });
 
 test('uses a custom instruction in both languages', () => {
-  assert.ok(optimizePrompt('x', 'task', { instruction: '  只输出代码  ' }).startsWith('你是一名专业助手。只输出代码\n'));
-  assert.ok(optimizePrompt('x', 'task', { instruction: 'Only code.', language: 'en' }).startsWith('You are an expert assistant. Only code.\n'));
+  assert.ok(
+    optimizePrompt('x', 'task', { instruction: '  只输出代码  ' }).startsWith(
+      '你是一名专业助手。只输出代码\n',
+    ),
+  );
+  assert.ok(
+    optimizePrompt('x', 'task', { instruction: 'Only code.', language: 'en' }).startsWith(
+      'You are an expert assistant. Only code.\n',
+    ),
+  );
 });
 
 test('ignores a blank custom instruction', () => {

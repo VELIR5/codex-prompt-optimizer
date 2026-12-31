@@ -12,6 +12,7 @@ import {
   fieldsFor,
   renderFields,
   inspectChange,
+  releasePlan,
 } from '../src/pack.mjs';
 import { run } from '../scripts/team.mjs';
 import { readState, update, describe, readPack } from '../scripts/team-store.mjs';
@@ -221,4 +222,72 @@ test('CLI rejects accidental or extra arguments', async () => {
   await assert.rejects(run(['status']), /dir/);
   await assert.rejects(run(['validate', file, '--extra', 'x']));
   await assert.rejects(run(['validate', file, '--dir', 'a', '--dir', 'b']));
+});
+
+test('re-serialized content refreshes the receipt and preserves selection and rollback', async (t) => {
+  const dir = await fixture(t);
+  await update(dir, 'apply', { ...sample, activate: 'change' });
+  const path = join(dir, 'compact.json');
+  await writeFile(path, JSON.stringify(pack));
+  const next = await update(dir, 'preview', { file: path });
+  assert.equal(next.change, 'refresh');
+  assert.notEqual(next.sha256, sha256);
+  const saved = await update(dir, 'apply', { file: path, sha256: next.sha256, revision: next.revision });
+  assert.equal(saved.current.sha256, next.sha256);
+  assert.equal(saved.current.selected, 'team/change');
+  assert.equal((await update(dir, 'rollback')).current.selected, null);
+});
+
+test('release suggestions use numeric version order and handle exhausted components', () => {
+  for (const [version, suggested] of [
+    ['1.2.9', '1.2.10'],
+    ['1.2.999999', '1.3.0'],
+    ['999999.999999.999999', null],
+  ]) {
+    const before = { ...pack, version };
+    const plan = releasePlan(before, { ...before, name: 'Renamed' });
+    assert.ok(plan.needsVersion);
+    assert.equal(plan.suggested, suggested);
+    if (suggested) assert.equal(inspectChange(before, { ...before, version: suggested }), 'upgrade');
+  }
+});
+test('a failed field case stops deployment and never prints the example or the field value', async (t) => {
+  const dir = await fixture(t);
+  const path = join(dir, 'pack.json');
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...pack,
+      templates: [{ id: 'demo', name: 'Test', instruction: 'For {{field:id}}' }],
+    }),
+  );
+  const value = 'not-for-logs';
+  const cases = join(dir, 'cases.json');
+  const example = {
+    id: 'filled',
+    template: 'demo',
+    language: 'zh',
+    fields: { id: value },
+    draft: 'sample draft',
+    includes: ['missing'],
+  };
+  await writeFile(cases, JSON.stringify([example]));
+  const args = [
+    'apply',
+    path,
+    '--sha256',
+    (await readPack(path)).sha256,
+    '--dir',
+    dir,
+    '--cases',
+    cases,
+  ];
+  await assert.rejects(run(args), (e) => e.message === 'Failed cases: filled');
+  assert.equal((await readState(dir)).revision, 'empty');
+  await writeFile(
+    cases,
+    JSON.stringify([{ ...example, includes: ['For ' + value], excludes: ['{{field:id}}'] }]),
+  );
+  assert.equal((await run(args)).change, 'install');
+  assert.ok(!(await readFile(join(dir, 'team-state.json'), 'utf8')).includes(value));
 });

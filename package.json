@@ -1,6 +1,6 @@
 {
   "name": "codex-prompt-optimizer",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "repository": "github:VELIR5/codex-prompt-optimizer",
   "private": false,
   "description": "Local Codex draft tools and versioned team template packs for Windows.",

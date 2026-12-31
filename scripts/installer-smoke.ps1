@@ -25,27 +25,48 @@ function Run-Checked([string]$File,[string]$Options) {
 }
 Assert-NoAutostart
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-foreach ($pass in 1,2) {
+foreach ($pass in 1,2,3) {
   Run-Checked $setup '/S'
   if ((Get-ItemPropertyValue $key DisplayVersion) -ne $version) { throw 'Version registration mismatch' }
-  foreach ($file in @($desktop,$menu,"$root\Uninstall.exe","$root\installed.marker","$root\Prompt-Lens-Studio.html")) {
+  foreach ($file in @($menu,"$root\Uninstall.exe","$root\installed.marker","$root\Prompt-Lens-Studio.html")) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing file $file" }
   }
-  $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($desktop)
-  if ($shortcut.TargetPath -ne "$root\Prompt Lens.exe") { throw 'Shortcut target mismatch' }
-  Assert-NoAutostart
-  Run-Checked "$root\Prompt Lens.exe" '--verify'
+  $shell = New-Object -ComObject WScript.Shell
+  if ($shell.CreateShortcut($menu).TargetPath -ne "$root\Prompt Lens.exe") { throw 'Start Menu target mismatch' }
   if ($pass -eq 1) {
+    Assert-NoAutostart
+    if ($shell.CreateShortcut($desktop).TargetPath -ne "$root\Prompt Lens.exe") { throw 'Desktop target mismatch' }
+    Run-Checked "$root\Prompt Lens.exe" '--verify'
     New-Item -ItemType Directory -Path $settings | Out-Null
     [IO.File]::WriteAllText("$settings\templates.json",'{"language":"en"}')
+    Remove-Item -LiteralPath $desktop
+    if (!(Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
+    $expected = '"' + $root + '\Prompt Lens.exe"'
+    New-ItemProperty -Path $runKey -Name PromptLens -Value $expected -PropertyType String | Out-Null
+  } elseif ($pass -eq 2) {
+    if (Test-Path -LiteralPath $desktop) { throw 'Deleted shortcut reappeared' }
+    if ((Get-ItemPropertyValue $runKey PromptLens) -ne $expected) { throw 'Sign-in preference lost' }
+    $other = $shell.CreateShortcut($desktop)
+    $other.TargetPath = "$env:SystemRoot\System32\notepad.exe"
+    $other.Save()
+    Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value '99.0.0'
+    $older = Start-Process -FilePath $setup -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+    if ($older.ExitCode -ne 13 -or (Get-ItemPropertyValue $key DisplayVersion) -ne '99.0.0') { throw 'Downgrade was not blocked' }
+    Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $version
+    Write-Host 'Downgrade blocked without modifying existing install'
+  } else {
+    if ($shell.CreateShortcut($desktop).TargetPath -ne $other.TargetPath) { throw 'Another shortcut was overwritten' }
+    if (Test-Path "$root.previous") { throw 'Prior app tree was not retired' }
+    Run-Checked "$root\Prompt Lens.exe" '--verify'
   }
   if ([IO.File]::ReadAllText("$settings\templates.json") -cne '{"language":"en"}') { throw 'User settings changed' }
   Write-Host "Setup pass $pass OK"
 }
 Run-Checked "$root\Uninstall.exe" '/S'
-foreach ($path in $root,$desktop,$menu,$key) {
+foreach ($path in $root,$menu,$key) {
   if (Test-Path -LiteralPath $path) { throw "Unexpected remnant $path" }
 }
 Assert-NoAutostart
+if ($shell.CreateShortcut($desktop).TargetPath -ne $other.TargetPath) { throw 'Another shortcut was removed' }
 if ([IO.File]::ReadAllText("$settings\templates.json") -cne '{"language":"en"}') { throw 'User settings lost' }
 Write-Host 'Installer registration, reinstall, app management and settings retention verified.'

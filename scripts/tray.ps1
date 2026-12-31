@@ -85,6 +85,50 @@ function Expand-LensFields($result,$inputs) {
   return $text
 }
 
+function New-DraftPreview([string]$Draft) {
+  $dialog = New-Object Windows.Forms.Form
+  $dialog.Text = $labels.preview
+  $dialog.StartPosition = 'CenterScreen'
+  $dialog.Font = [Drawing.Font]::new('Segoe UI',10)
+  $dialog.AutoScaleDimensions = [Drawing.SizeF]::new(96,96)
+  $dialog.AutoScaleMode = 'Dpi'
+  $dialog.ClientSize = [Drawing.Size]::new(660,440)
+  $dialog.MinimumSize = [Drawing.Size]::new(440,320)
+  $dialog.Padding = [Windows.Forms.Padding]::new(16)
+  $dialog.BackColor = [Drawing.Color]::White
+  $info = New-Object Windows.Forms.Label
+  $info.Text = $labels.previewInfo
+  $info.Height = 52
+  $info.Dock = 'Top'
+  $view = New-Object Windows.Forms.TextBox
+  $view.AccessibleName = $labels.preview
+  $view.Multiline = $true
+  $view.ScrollBars = 'Vertical'
+  $view.ReadOnly = $true
+  $view.BackColor = [Drawing.Color]::FromArgb(247,248,253)
+  $view.Dock = 'Fill'
+  $view.MaxLength = 0
+  $view.Text = $Draft -replace "\r?\n","`r`n"
+  $view.Select(0,0)
+  $actions = New-Object Windows.Forms.FlowLayoutPanel
+  $actions.Dock = 'Bottom'
+  $actions.FlowDirection = 'RightToLeft'
+  $actions.Padding = [Windows.Forms.Padding]::new(0,10,0,0)
+  $actions.Height = 58
+  $apply = New-Object Windows.Forms.Button
+  $apply.Text = $labels.apply
+  $apply.DialogResult = 'OK'
+  $apply.Size = [Drawing.Size]::new(165,38)
+  $cancel = New-Object Windows.Forms.Button
+  $cancel.Text = $labels.close
+  $cancel.DialogResult = 'Cancel'
+  $cancel.Size = [Drawing.Size]::new(110,38)
+  $actions.Controls.AddRange(@($apply,$cancel))
+  $dialog.CancelButton = $cancel
+  $dialog.Controls.AddRange(@($view,$actions,$info))
+  return $dialog
+}
+
 function New-PackReview($preview) {
   $dialog = New-Object Windows.Forms.Form
   $dialog.Text = $labels.review
@@ -101,6 +145,7 @@ function New-PackReview($preview) {
   $heading.Dock = 'Top'
   $heading.Height = 76
   $heading.Text = $labels.notice
+  if($preview.change -eq 'refresh') { $heading.Text = $labels.refresh }
   $heading.UseMnemonic = $false
   $body = New-Object Windows.Forms.TextBox
   $body.Multiline = $true
@@ -166,7 +211,8 @@ function Import-TeamPack([string]$Path) {
       if ($dialog.ShowDialog() -ne 'OK') { return }
     } finally { $dialog.Dispose() }
     Invoke-TeamAction @('apply',$Path,'--sha256',$preview.sha256,'--revision',$preview.revision,'--replace') | Out-Null
-    Show-Notice $labels.confirm
+    if ($preview.change -eq 'refresh') { Show-Notice $labels.refreshed }
+    else { Show-Notice $labels.confirm }
   } catch { Show-Notice $labels.invalid 'Warning' }
 }
 
@@ -195,7 +241,14 @@ function Add-TeamOption($list, $action, $key, $name, $revision, $selected) {
 function Update-Labels {
   $status = Invoke-TeamAction @('status')
   $script:labels = $script:strings.($status.language)
+  Set-TrayHint
   return $status
+}
+
+function Set-TrayHint {
+  if (!$script:tray) { return }
+  $hint = if ($script:paused) { $labels.pausedHint } else { $labels.previewHint }
+  $script:tray.Text = 'Prompt Lens - ' + $hint
 }
 
 function Set-LensMenu($menu) {
@@ -246,6 +299,6 @@ function Set-LensMenu($menu) {
   [void]$menu.Items.Add($labels.log,$null,{ if (Test-Path -LiteralPath $logPath) { Start-Process notepad.exe -ArgumentList ('"' + $logPath + '"') } })
   [void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
   $pauseLabel = if ($script:paused) { $labels.resume } else { $labels.pause }
-  [void]$menu.Items.Add($pauseLabel,$null,{ $script:paused = !$script:paused })
+  [void]$menu.Items.Add($pauseLabel,$null,{ $script:paused = !$script:paused; Set-TrayHint })
   [void]$menu.Items.Add($labels.quit,$null,{ [Windows.Forms.Application]::ExitThread() })
 }

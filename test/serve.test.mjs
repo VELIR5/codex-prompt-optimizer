@@ -2,7 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveRequestPath } from '../scripts/serve.mjs';
+import { resolveRequestPath, startServer } from '../scripts/serve.mjs';
+import { once } from 'node:events';
+import { request } from 'node:http';
+
+test('loopback preview exposes only Studio assets and samples on the expected host', async (t) => {
+  const server = startServer(0);
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const port = server.address().port;
+  const status = (path, method = 'GET', host = '127.0.0.1:' + port) =>
+    new Promise((resolve, reject) => {
+      request({ hostname: '127.0.0.1', port, path, method, headers: { host } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      })
+        .on('error', reject)
+        .end();
+    });
+  assert.equal(await status('/'), 200);
+  assert.equal(await status('/packs/service.cases.json?cache=1'), 200);
+  assert.equal(await status('/config.mjs'), 404);
+  assert.equal(await status('/packs/private.json'), 404);
+  assert.equal(await status('/', 'POST'), 405);
+  assert.equal(await status('/', 'GET', 'unrelated.invalid'), 403);
+});
 
 const root = resolve(fileURLToPath(new URL('../src/', import.meta.url)));
 const inside = (file) => file === null || file.startsWith(root + sep);

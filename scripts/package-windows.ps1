@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Force -Path $dest,"$stage/runtime","$stage/scripts
 $node = 'node-v24.24.0-win-x64'
 if (!$NodeArchive) {
   $NodeArchive = Join-Path $work 'node.zip'
-  curl.exe -fsSL --retry 3 "https://nodejs.org/dist/v24.24.0/$node.zip" -o $NodeArchive
+  curl.exe -fsSL --connect-timeout 20 --max-time 240 --retry 2 "https://nodejs.org/dist/v24.24.0/$node.zip" -o $NodeArchive
   if ($LASTEXITCODE) { throw 'Node download failed' }
 }
 if ((Get-FileHash -LiteralPath $NodeArchive).Hash -ne '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc') {
@@ -25,7 +25,7 @@ try {
 } finally { $archive.Dispose() }
 Copy-Item LICENSE,README.md,README.zh-CN.md,SECURITY.md,PRIVACY.md,NOTICE,CHANGELOG.md,CONTRIBUTING.md -Destination $stage
 Copy-Item scripts/windows-companion.ps1,scripts/optimize-cli.mjs,scripts/team-store.mjs,scripts/team.mjs,scripts/tray.ps1,scripts/strings.json,scripts/deploy-pack.ps1,scripts/acceptance.mjs -Destination "$stage/scripts"
-Copy-Item src/config.mjs,src/optimizer.mjs,src/pack.mjs -Destination "$stage/src"
+Copy-Item src/config.mjs,src/optimizer.mjs,src/pack.mjs,src/cases.mjs -Destination "$stage/src"
 New-Item -ItemType Directory -Path "$stage/packs" | Out-Null
 Copy-Item packs/engineering.json,packs/service.json,packs/engineering.cases.json,packs/service.cases.json -Destination "$stage/packs"
 New-Item -ItemType Directory -Path "$stage/docs" | Out-Null
@@ -38,8 +38,12 @@ $logo = Join-Path $work 'lens.ico'
 & "$PSScriptRoot/build-icon.ps1" -Path $logo
 $compiler = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $flags = @('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Windows.Forms.dll')
-& $compiler @flags /codepage:65001 "/win32icon:$logo" "/out:$stage\Prompt Lens.exe" "$PSScriptRoot\Launcher.cs"
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+$metadata = Join-Path $work 'version.cs'
+Set-Content -LiteralPath $metadata -Encoding ascii -Value ('[assembly: System.Reflection.AssemblyVersion("' + $version + '.0")]')
+& $compiler @flags /codepage:65001 "/win32icon:$logo" "/out:$stage\Prompt Lens.exe" "$PSScriptRoot\Launcher.cs" $metadata
 if ($LASTEXITCODE) { throw 'Launcher build failed' }
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo("$stage\Prompt Lens.exe").FileVersion -ne "$version.0") { throw 'Launcher version mismatch' }
 $portable = Join-Path $dest 'Prompt-Lens-Portable-x64.zip'
 $setup = Join-Path $dest 'Prompt-Lens-Setup-x64.exe'
 if (!$NsisArchive) {
@@ -81,8 +85,12 @@ foreach ($test in '-SelfTest','-UiTest') {
 $pilot = Join-Path $work 'pilot profile'
 $example = Join-Path $verify 'packs/engineering.json'
 $approved = (Get-FileHash -LiteralPath $example).Hash
+$cases = Join-Path $verify 'packs/engineering.cases.json'
+$invalidCases = Join-Path $verify 'packs/service.cases.json'
+$rejection = Start-Process -FilePath "$verify/runtime/node.exe" -ArgumentList ('"'+$verify+'/scripts/team.mjs" apply "'+$example+'" --dir "'+$pilot+'" --sha256 '+$approved+' --cases "'+$invalidCases+'"') -Wait -WindowStyle Hidden -PassThru -RedirectStandardError "$work/rejection.log"
+if ($rejection.ExitCode -ne 1 -or (Test-Path -LiteralPath $pilot) -or !(Select-String -LiteralPath "$work/rejection.log" -Pattern 'Invalid case at row' -Quiet)) { throw 'Incompatible test cases did not prevent deployment' }
 foreach ($action in 'install','unchanged') {
-  $receipt = powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$verify/scripts/deploy-pack.ps1" -Pack $example -Sha256 $approved -Settings $pilot -Template triage | ConvertFrom-Json
+  $receipt = powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$verify/scripts/deploy-pack.ps1" -Pack $example -Sha256 $approved -Settings $pilot -Template triage -Cases $cases | ConvertFrom-Json
   if ($LASTEXITCODE -or $receipt.change -ne $action -or $receipt.active -ne 'team/triage') { throw 'Pack deployment check failed' }
 }
 & "$verify/runtime/node.exe" "$verify/scripts/team.mjs" rollback --dir $pilot | Out-Null

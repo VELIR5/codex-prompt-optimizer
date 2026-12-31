@@ -7,10 +7,14 @@ import {
   serializePack,
   fieldsFor,
   renderFields,
+  releasePlan,
 } from './pack.mjs';
 import { messages } from './messages.mjs';
 import engineering from '../packs/engineering.json' with { type: 'json' };
 import service from '../packs/service.json' with { type: 'json' };
+import engineeringCases from '../packs/engineering.cases.json' with { type: 'json' };
+import serviceCases from '../packs/service.cases.json' with { type: 'json' };
+import { evaluateCases, MAX_CASE_BYTES } from './cases.mjs';
 
 const $ = (id) => document.getElementById(id);
 const draft = $('input');
@@ -35,6 +39,12 @@ let active = Object.hasOwn(TEMPLATES, read('template')) ? read('template') : 'ta
 let revision = 0;
 let dirty = false;
 let editing = 0;
+let baseline = null;
+let pending = null;
+let readTicket = 0;
+let removed = null;
+let report = null;
+let checkTicket = 0;
 const newEntry = (n) => ({ id: 'template-' + n, name: t('entryDefault') + ' ' + n, instruction: '' });
 const newPack = () => ({
   format: PACK_FORMAT,
@@ -54,7 +64,7 @@ function teamTemplate() {
 const variables = new Map();
 function fieldInputs(entry, instruction) {
   const container = $('variables');
-  const key = entry ? active + ':' + lang : '';
+  const key = entry ? active : '';
   if (container.dataset.key === key) return;
   variables.clear();
   container.dataset.key = key;
@@ -89,6 +99,7 @@ function reset() {
       ? t('auto')
       : builtInGuide(active);
   fieldInputs(entry, $('guide').textContent);
+  $('clear-draft').hidden = !draft.value && ![...variables.values()].some((el) => el.value);
 }
 function run() {
   reset();
@@ -135,8 +146,9 @@ function library() {
   const container = $('library');
   container.replaceChildren();
   const q = $('search').value.toLowerCase().trim();
+  $('clear-search').hidden = !q;
   function group(label, items) {
-    const matches = items.filter(([key, name]) => (key + ' ' + name).toLowerCase().includes(q));
+    const matches = items.filter((parts) => parts.join(' ').toLowerCase().includes(q));
     if (!matches.length) return;
     const title = document.createElement('small');
     title.textContent = label;
@@ -157,11 +169,11 @@ function library() {
   if (team)
     group(
       team.name,
-      team.templates.map((e) => ['team/' + e.id, displayName(e)]),
+      team.templates.map((e) => ['team/' + e.id, displayName(e), e.name, e.nameEn]),
     );
   group(
     t('builtin'),
-    Object.keys(TEMPLATES).map((key) => [key, builtIn(key)]),
+    Object.keys(TEMPLATES).map((key) => [key, builtIn(key), TEMPLATES[key].label, TEMPLATES[key].en]),
   );
   if (!container.childElementCount) container.textContent = t('none');
 }
@@ -183,11 +195,19 @@ function renderLanguage() {
     el.placeholder = t(el.dataset.placeholder);
   });
   $('lang').textContent = lang === 'en' ? '简体中文' : 'English';
-  $('pack-status').textContent = t('tip') + ' ' + t('private');
+  $('pack-status').textContent = pending ? t('exported') : t('tip') + ' ' + t('private');
   library();
   showList();
-  if ($('result').hidden) reset();
-  else run();
+  showChanges();
+  showReport();
+  // Only carry values across languages for exactly matching field names.
+  const oldValues = new Map([...variables].map(([name, el]) => [name, el.value]));
+  delete $('variables').dataset.key;
+  const rendered = !$('result').hidden;
+  reset();
+  for (const [name, el] of variables) el.value = oldValues.get(name) ?? '';
+  if (rendered) run();
+  else reset();
 }
 async function copy() {
   const id = ++revision;
@@ -212,6 +232,18 @@ $('sample').onclick = () => {
   draft.focus();
 };
 $('search').oninput = library;
+$('clear-search').onclick = () => {
+  $('search').value = '';
+  library();
+  $('search').focus();
+};
+$('clear-draft').onclick = () => {
+  if (!window.confirm(t('clearAsk'))) return;
+  draft.value = '';
+  for (const el of variables.values()) el.value = '';
+  reset();
+  draft.focus();
+};
 $('back').onclick = () => {
   reset();
   draft.focus();
@@ -223,8 +255,11 @@ $('lang').onclick = () => {
   save('language', lang);
   renderLanguage();
 };
-draft.oninput = reset;
-draft.onkeydown = (e) => {
+draft.oninput = () => {
+  if (!draft.value) for (const el of variables.values()) el.value = '';
+  reset();
+};
+$('lab').onkeydown = (e) => {
   if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     e.preventDefault();
     run();
@@ -257,7 +292,59 @@ function showEditor() {
   $('translation').open = !!(pack.templates[editing].nameEn || pack.templates[editing].instructionEn);
   showList();
 }
+function showChanges() {
+  $('dirty').hidden = !dirty;
+  $('download').hidden = !pending;
+  $('undo-remove').hidden = !removed;
+  $('version-warning').hidden = true;
+  $('changes').hidden = true;
+  $('change-list').replaceChildren();
+  if (!baseline || !dirty) return;
+  let valid;
+  try {
+    valid = validatePack(pack);
+  } catch {
+    return;
+  }
+  const plan = releasePlan(baseline, valid);
+  $('version-warning').hidden = !plan.needsVersion;
+  $('bump').hidden = !plan.suggested;
+  $('bump').textContent = t('bump') + ' ' + (plan.suggested || '');
+  $('changes').hidden = !plan.changes.length;
+  $('changes-label').textContent = t('changes') + ' · ' + plan.changes.length;
+  if (!$('changes').open) return;
+  for (const { change, before, after } of plan.changes) {
+    const section = document.createElement('section');
+    const label = document.createElement('strong');
+    label.textContent = t(change === 'added' ? 'created' : change) + ' · ' + (after || before).id;
+    section.append(label);
+    for (const [key, item] of [
+      ['before', before],
+      ['after', after],
+    ]) {
+      if (!item) continue;
+      const block = document.createElement('pre');
+      block.textContent = [t(key) + ' · ' + item.name, item.instruction, item.nameEn, item.instructionEn]
+        .filter(Boolean)
+        .join('\n');
+      section.append(block);
+    }
+    $('change-list').append(section);
+  }
+}
+$('changes').ontoggle = showChanges;
+$('bump').onclick = () => {
+  const plan = releasePlan(baseline, validatePack(pack));
+  if (!plan.suggested) return;
+  pack.version = $('version').value = plan.suggested;
+  changed();
+};
 function changed() {
+  readTicket++;
+  checkTicket++;
+  report = null;
+  showReport();
+  pending = null;
   dirty = true;
   $('pack-status').textContent = t('tip') + ' ' + t('private');
   if (team) {
@@ -268,7 +355,63 @@ function changed() {
     team = null;
     library();
   }
+  showChanges();
 }
+const sampleCases = new Map([
+  ['engineering', engineeringCases],
+  ['service', serviceCases],
+]);
+function showReport() {
+  $('check-sample').hidden = !sampleCases.has(pack.id);
+  const summary = $('check-summary');
+  const list = $('check-list');
+  list.replaceChildren();
+  summary.textContent = '';
+  if (!report) return;
+  const passed = report.filter((row) => row.pass).length;
+  summary.textContent = t('passed') + ' ' + passed + ' / ' + report.length;
+  for (const row of report) {
+    const el = document.createElement('li');
+    const id = document.createElement('span');
+    id.textContent = row.id;
+    const status = document.createElement('span');
+    status.textContent = row.pass ? '✓ ' + t('passed') : '× ' + t('failed');
+    if (!row.pass) status.className = 'danger';
+    el.append(id, status);
+    list.append(el);
+  }
+}
+async function runChecks(file) {
+  const ticket = ++checkTicket;
+  report = null;
+  showReport();
+  let current;
+  try {
+    current = validatePack(pack);
+  } catch (error) {
+    failure(error);
+    $('check-summary').textContent = $('pack-status').textContent;
+    return;
+  }
+  try {
+    if (file && file.size > MAX_CASE_BYTES) throw new Error();
+    const bytes = file
+      ? await file.arrayBuffer()
+      : new TextEncoder().encode(JSON.stringify(sampleCases.get(current.id)));
+    if (ticket !== checkTicket) return;
+    report = evaluateCases(current, bytes);
+    showReport();
+  } catch {
+    if (ticket === checkTicket) $('check-summary').textContent = t('checkError');
+  }
+}
+$('check-sample').onclick = () => runChecks();
+$('check-open').onclick = () => $('case-file').click();
+$('case-file').onchange = (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) runChecks(file);
+};
 for (const [id, key] of Object.entries({ ...packFields, ...templateFields })) {
   $(id).oninput = (e) => {
     const field = Object.hasOwn(packFields, id) ? pack : pack.templates[editing];
@@ -278,16 +421,19 @@ for (const [id, key] of Object.entries({ ...packFields, ...templateFields })) {
     if (id === 'name' || id === 'name-en' || id === 'key') showList();
   };
 }
-function replacePack(next) {
+function replacePack(next, fresh = false) {
   if (dirty && !window.confirm(t('replace'))) return;
+  baseline = fresh ? null : validatePack(next);
+  removed = null;
   pack = structuredClone(next);
   editing = 0;
   changed();
   dirty = false;
   showEditor();
-  $('pack-status').textContent = t('loaded') + ' ' + t('private');
+  showChanges();
+  $('pack-status').textContent = (fresh ? t('tip') : t('loaded')) + ' ' + t('private');
 }
-$('new').onclick = () => replacePack(newPack());
+$('new').onclick = () => replacePack(newPack(), true);
 $('engineering').onclick = () => replacePack(engineering);
 $('service').onclick = () => replacePack(service);
 $('open').onclick = () => $('file').click();
@@ -315,12 +461,14 @@ $('file').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   e.target.value = '';
+  const ticket = ++readTicket;
   try {
     if (file.size > MAX_PACK_BYTES) throw new Error('Max 256 KiB.');
     const bytes = await file.arrayBuffer();
+    if (ticket !== readTicket) return;
     replacePack(parsePack(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
   } catch (error) {
-    failure(error);
+    if (ticket === readTicket) failure(error);
   }
 };
 $('add').onclick = () => {
@@ -328,6 +476,7 @@ $('add').onclick = () => {
     $('pack-status').textContent = t('limit');
     return;
   }
+  removed = null;
   let n = 1;
   while (pack.templates.some((e) => e.id === 'template-' + n)) n++;
   pack.templates.push(newEntry(n));
@@ -338,8 +487,16 @@ $('add').onclick = () => {
 };
 $('remove').onclick = () => {
   if (pack.templates.length === 1 || !window.confirm(t('delete'))) return;
-  pack.templates.splice(editing, 1);
+  removed = { index: editing, item: pack.templates.splice(editing, 1)[0] };
   editing = Math.min(editing, pack.templates.length - 1);
+  changed();
+  showEditor();
+};
+$('undo-remove').onclick = () => {
+  if (!removed) return;
+  editing = removed.index;
+  pack.templates.splice(editing, 0, removed.item);
+  removed = null;
   changed();
   showEditor();
 };
@@ -352,25 +509,51 @@ $('try').onclick = () => {
     reset();
     screen('lab');
     if (draft.value.trim()) run();
-    draft.focus();
+    if (draft.value.trim() && variables.size) variables.values().next().value.focus();
+    else draft.focus();
   } catch (error) {
     failure(error);
   }
 };
-$('export').onclick = () => {
+$('export').onclick = async () => {
   try {
     const valid = validatePack(pack);
-    const url = URL.createObjectURL(new Blob([serializePack(valid)], { type: 'application/json' }));
+    if (releasePlan(baseline, valid).needsVersion) {
+      showChanges();
+      $('pack-status').textContent = t('versionConflict');
+      $('version').focus();
+      return;
+    }
+    const bytes = new TextEncoder().encode(serializePack(valid));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = valid.id + '-' + valid.version + '.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    dirty = false;
+    pending = valid;
+    $('download-name').textContent = link.download;
+    $('checksum').textContent = '';
+    showChanges();
     $('pack-status').textContent = t('exported');
+    if (globalThis.crypto?.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      if (pending === valid)
+        $('checksum').textContent =
+          'SHA-256  ' +
+          Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
   } catch (error) {
     failure(error);
   }
+};
+$('confirm-save').onclick = () => {
+  if (!pending) return;
+  baseline = pending;
+  pending = null;
+  dirty = false;
+  showChanges();
+  $('pack-status').textContent = t('saved');
 };
 window.addEventListener('beforeunload', (e) => {
   if (dirty) {

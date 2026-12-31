@@ -16,15 +16,22 @@ const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const decode = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 const fileName = 'team-state.json';
 
-async function readBounded(file, size, optional = false) {
+export async function readBounded(file, size, optional = false) {
   let handle;
   try {
     handle = await open(file, 'r');
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > size) throw new Error('Expected a file within the size limit.');
-    const bytes = await handle.readFile();
-    if (bytes.length > size) throw new Error('File is too large.');
-    return bytes;
+    // A file can grow between stat and read. Never allocate beyond the limit.
+    const bytes = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, length, bytes.length - length, null);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length !== stat.size) throw new Error('File changed while reading. Retry.');
+    return bytes.subarray(0, length);
   } catch (e) {
     if (optional && e.code === 'ENOENT') return null;
     throw e;
@@ -44,11 +51,12 @@ export async function readState(directory) {
   if (!bytes) return { current: null, previous: null, revision: 'empty' };
   try {
     const data = JSON.parse(decode(bytes));
-    if (data.format !== 1) throw new Error();
+    if (data.format !== 1 || !Object.hasOwn(data, 'previous')) throw new Error();
     const snapshot = (value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
       const { pack, selected, language, sha256, payloadDigest } = value;
-      const clean = pack ? validatePack(pack) : null;
+      const clean = pack === null ? null : validatePack(pack);
+      if (!clean && (sha256 !== undefined || payloadDigest !== undefined)) throw new Error();
       if (clean && (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256))) throw new Error();
       if (clean && digest(JSON.stringify(clean)) !== payloadDigest) throw new Error();
       if (
@@ -63,7 +71,7 @@ export async function readState(directory) {
     };
     return {
       current: snapshot(data.current),
-      previous: data.previous ? snapshot(data.previous) : null,
+      previous: data.previous === null ? null : snapshot(data.previous),
       revision: digest(bytes),
     };
   } catch {
@@ -156,7 +164,7 @@ export async function update(directory, action, options = {}) {
     change = inspectChange(old.pack, pack);
     if (action === 'preview')
       return {
-        change,
+        change: change === 'unchanged' && old.sha256 !== sha256 ? 'refresh' : change,
         revision: state.revision,
         sha256,
         id: pack.id,
@@ -172,9 +180,17 @@ export async function update(directory, action, options = {}) {
       throw new Error('Unknown template ID.');
     const selected = options.activate ? 'team/' + options.activate : null;
     if (change === 'unchanged') {
-      if (!selected || selected === old.selected) return { change, current: summary(old) };
-      next.selected = selected;
-      change = 'select';
+      // A re-serialized pack can have identical instructions but a new approved
+      // byte digest. Record the new source without evicting rollback history.
+      if (sha256 !== old.sha256) {
+        next.sha256 = sha256;
+        change = 'refresh';
+      }
+      if (selected && selected !== old.selected) {
+        next.selected = selected;
+        change = 'select';
+      }
+      if (change === 'unchanged') return { change, current: summary(old) };
     } else {
       previous = old;
       // Activation is explicit, even after a pack upgrade.

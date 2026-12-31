@@ -55,6 +55,7 @@
           <aside class="card">
             <label for="search" data-t="templates"></label>
             <input id="search" type="search" data-placeholder="search" />
+            <button class="link" id="clear-search" hidden data-t="searchReset"></button>
             <div id="library"></div>
           </aside>
           <div class="stack">
@@ -62,6 +63,7 @@
               <div class="row">
                 <label for="input" data-t="draft"></label
                 ><button class="link" id="sample" data-t="sample"></button>
+                <button class="link" id="clear-draft" hidden data-t="clear"></button>
               </div>
               <textarea id="input" rows="6" spellcheck="false" data-placeholder="placeholder"></textarea>
               <div id="variables" class="fields" hidden></div>
@@ -105,6 +107,7 @@
             <input id="file" hidden type="file" accept=".json,application/json" />
             <button id="engineering" class="link" data-t="engineering"></button>
             <button id="service" class="link" data-t="service"></button>
+            <span id="dirty" class="note" data-t="unsaved" hidden></span>
           </div>
           <div class="fields">
             <label><span data-t="packName"></span><input id="pack-name" maxlength="80" /></label>
@@ -113,6 +116,14 @@
               ><span data-t="version"></span><input id="version" maxlength="20" spellcheck="false"
             /></label>
           </div>
+          <div class="row" id="version-warning" hidden>
+            <span data-t="versionConflict"></span>
+            <button class="secondary" id="bump"></button>
+          </div>
+          <details id="changes" hidden>
+            <summary id="changes-label"></summary>
+            <div id="change-list"></div>
+          </details>
         </div>
         <div class="grid">
           <aside class="card">
@@ -121,6 +132,16 @@
               <button class="link" id="add" data-t="add"></button>
             </div>
             <div id="pack-items"></div>
+            <button id="undo-remove" class="link" data-t="revertRemove" hidden></button>
+            <section class="checks">
+              <h2 data-t="checks"></h2>
+              <p class="note" data-t="checksHelp"></p>
+              <button id="check-sample" class="link" data-t="checkSample" hidden></button>
+              <button id="check-open" class="secondary" data-t="checkOpen"></button>
+              <input id="case-file" hidden type="file" accept=".json,application/json" />
+              <div id="check-summary" role="status"></div>
+              <ul id="check-list"></ul>
+            </section>
           </aside>
           <section class="card stack">
             <div class="row">
@@ -148,13 +169,21 @@
               ><button id="export" class="primary" data-t="export"></button>
             </div>
             <p id="pack-status" role="status"></p>
+            <div id="download" hidden>
+              <strong id="download-name"></strong>
+              <p id="checksum"></p>
+              <div class="row">
+                <span class="note" data-t="retry"></span>
+                <button class="secondary" id="confirm-save" data-t="confirmDownload"></button>
+              </div>
+            </div>
           </section>
         </div>
         <p class="note" data-t="how"></p>
       </section>
     </main>
     <footer>
-      <span>VELIR5 / Prompt Lens 0.4.0</span>
+      <span>VELIR5 / Prompt Lens 0.5.0</span>
       <span data-t="footer"></span>
       <a
         id="team-link"

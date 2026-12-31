@@ -133,6 +133,30 @@ export function inspectChange(before, next) {
   }
   return before ? 'replace' : 'install';
 }
+
+// A release with the same ID and different contents needs a newer version.
+// Keep this check in sync with the desktop importer.
+export function releasePlan(before, next) {
+  if (!before || before.id !== next.id) return { needsVersion: false, changes: [] };
+  const changes = compareTemplates(before, next).filter((row) => row.change !== 'same');
+  const parts = before.version.split('.').map(Number);
+  let suggested = null;
+  for (let i = 2; i >= 0; i--) {
+    if (parts[i] < 999999) {
+      parts[i]++;
+      suggested = parts.join('.');
+      break;
+    }
+    parts[i] = 0;
+  }
+  let needsVersion = false;
+  try {
+    inspectChange(before, next);
+  } catch {
+    needsVersion = true;
+  }
+  return { needsVersion, suggested, changes };
+}
 export function compareTemplates(before, after) {
   const old = new Map((before?.templates ?? []).map((t) => [t.id, t]));
   const rows = after.templates.map((t) => {

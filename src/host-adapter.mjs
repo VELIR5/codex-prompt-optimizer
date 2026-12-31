@@ -1,7 +1,19 @@
 import { optimizePrompt } from './optimizer.mjs';
 
-const readText = (input) => (input.isContentEditable ? input.innerText ?? input.textContent ?? '' : input.value ?? '');
+const readText = (input) =>
+  input.isContentEditable ? (input.innerText ?? input.textContent ?? '') : (input.value ?? '');
 const comparable = (value) => String(value ?? '').replace(/\r\n?/g, '\n');
+const protectedInput = (input) =>
+  input.disabled ||
+  input.readOnly ||
+  input.type === 'password' ||
+  input.getAttribute?.('aria-readonly') === 'true' ||
+  (input.isContentEditable && input.querySelector?.('[contenteditable="false"],img,video,audio,iframe'));
+
+function notify(input, doc) {
+  const InputEvent = doc?.defaultView?.Event ?? Event;
+  input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
 
 /**
  * Set a textarea/input value through the prototype setter. React (and similar
@@ -39,7 +51,7 @@ function writeEditable(input, value, doc) {
     // Fall back to direct assignment below.
   }
   input.textContent = value;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  notify(input, doc);
 }
 
 function writeText(input, value, doc) {
@@ -48,7 +60,7 @@ function writeText(input, value, doc) {
     return;
   }
   setNativeValue(input, value);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  notify(input, doc);
 }
 
 /**
@@ -60,12 +72,14 @@ export function attachPromptLens({
   root = document,
   input,
   submit,
-  buttonText = '✦ 优化',
-  restoreText = '↶ 恢复',
+  buttonText,
+  restoreText,
   template = 'task',
-  language = 'zh'
+  language = 'zh',
 } = {}) {
   if (!input) throw new Error('Prompt Lens needs an input element');
+  buttonText ??= language === 'en' ? '✦ Optimize' : '✦ 优化';
+  restoreText ??= language === 'en' ? '↶ Restore' : '↶ 恢复';
   if (input.dataset.promptLensAttached === 'true') return () => {};
   input.dataset.promptLensAttached = 'true';
   const doc = input.ownerDocument ?? root;
@@ -76,6 +90,14 @@ export function attachPromptLens({
   let original = null;
   let optimized = null;
   let writing = false;
+  let composing = false;
+  const startComposition = () => {
+    composing = true;
+  };
+  const endComposition = () => {
+    composing = false;
+    onInput();
+  };
 
   const showOptimize = () => {
     original = null;
@@ -86,15 +108,21 @@ export function attachPromptLens({
   };
   const write = (value) => {
     writing = true;
-    try { writeText(input, value, doc); } finally { writing = false; }
+    try {
+      writeText(input, value, doc);
+    } finally {
+      writing = false;
+    }
   };
 
   // If the user edits the optimized text, "restore" would discard their edits, so go back to "optimize".
   const onInput = () => {
-    if (!writing && original !== null && comparable(readText(input)) !== comparable(optimized)) showOptimize();
+    if (!writing && original !== null && comparable(readText(input)) !== comparable(optimized))
+      showOptimize();
   };
 
   const onClick = () => {
+    if (writing || composing || protectedInput(input)) return;
     const current = readText(input);
     if (original !== null) {
       if (comparable(current) === comparable(optimized)) {
@@ -107,7 +135,9 @@ export function attachPromptLens({
     }
     if (!current.trim()) return;
     const next = optimizePrompt(current, template, { language });
+    if (comparable(current) === comparable(next)) return;
     write(next);
+    if (comparable(readText(input)) !== comparable(next)) return;
     original = current;
     optimized = next;
     button.textContent = restoreText;
@@ -118,11 +148,15 @@ export function attachPromptLens({
   showOptimize();
   button.addEventListener('click', onClick);
   input.addEventListener('input', onInput);
+  input.addEventListener('compositionstart', startComposition);
+  input.addEventListener('compositionend', endComposition);
   (submit?.parentElement ?? input.parentElement)?.append(button);
 
   return () => {
     button.removeEventListener('click', onClick);
     input.removeEventListener('input', onInput);
+    input.removeEventListener('compositionstart', startComposition);
+    input.removeEventListener('compositionend', endComposition);
     button.remove();
     delete input.dataset.promptLensAttached;
   };
@@ -137,14 +171,26 @@ export function observeComposer({ root = document, selector = 'textarea', ...opt
   const attached = new Map();
   const scan = () => {
     for (const [input, detach] of attached) {
-      if (input.isConnected === false || root.contains?.(input) === false || input.matches?.(selector) === false) {
+      if (
+        input.isConnected === false ||
+        root.contains?.(input) === false ||
+        input.matches?.(selector) === false
+      ) {
         detach();
         attached.delete(input);
       }
     }
     root.querySelectorAll(selector).forEach((input) => {
       if (attached.has(input)) return;
-      attached.set(input, attachPromptLens({ ...options, root, input, submit: input.form?.querySelector('button[type="submit"]') }));
+      attached.set(
+        input,
+        attachPromptLens({
+          ...options,
+          root,
+          input,
+          submit: input.form?.querySelector('button[type="submit"]'),
+        }),
+      );
     });
   };
   scan();

@@ -3,13 +3,13 @@
 //
 //   node scripts/optimize-cli.mjs --input <file> --output <file> [--config <templates.json>]
 //   node scripts/optimize-cli.mjs --init-config <templates.json>
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG_TEXT, parseConfig, resolveTemplate } from '../src/config.mjs';
 import { optimizePrompt } from '../src/optimizer.mjs';
-import { readState, resolveActive } from './team-store.mjs';
-import { fieldsFor } from '../src/pack.mjs';
+import { readState, resolveActive, readBounded } from './team-store.mjs';
+import { fieldsFor, MAX_PACK_BYTES } from '../src/pack.mjs';
 
 const USAGE =
   'Usage: optimize-cli.mjs --input <file> --output <file> [--config <file>] | --init-config <file>';
@@ -48,14 +48,9 @@ export async function initConfig(path) {
 export async function loadTemplate(configPath) {
   if (!configPath) return resolveTemplate(null);
   const { current } = await readState(dirname(configPath));
-  let raw;
-  try {
-    raw = await readFile(configPath, 'utf8');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return resolveActive(null, current);
-  }
-  const parsed = parseConfig(raw);
+  const bytes = await readBounded(configPath, MAX_PACK_BYTES * 3, true);
+  if (!bytes) return resolveActive(null, current);
+  const parsed = parseConfig(new TextDecoder('utf8', { fatal: true }).decode(bytes));
   const resolved = resolveActive(parsed.config, current);
   const warning =
     [
@@ -70,6 +65,7 @@ export async function loadTemplate(configPath) {
 export async function main(argv) {
   const args = parseArgs(argv);
   if (args['init-config']) {
+    if (Object.keys(args).length !== 1) throw new Error(USAGE);
     console.log((await initConfig(args['init-config'])) ? 'created' : 'exists');
     return;
   }
@@ -81,6 +77,31 @@ export async function main(argv) {
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) input += chunk;
   } else {
+    const sources = [args.input];
+    if (args.config) sources.push(args.config, resolve(dirname(args.config), 'team-state.json'));
+    const canonical = (path) =>
+      process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
+    if (sources.some((source) => canonical(source) === canonical(args.output)))
+      throw new Error('Choose a separate output file.');
+    let target;
+    try {
+      target = await stat(args.output, { bigint: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (target) {
+      for (const path of sources) {
+        let source;
+        try {
+          source = await stat(path, { bigint: true });
+        } catch (error) {
+          if (error.code === 'ENOENT') continue;
+          throw error;
+        }
+        if (target.dev === source.dev && target.ino === source.ino)
+          throw new Error('Choose a separate output file.');
+      }
+    }
     input = (await readFile(args.input, 'utf8')).replace(/^\uFEFF/, '');
   }
   const { name, template, instruction, language, warning } = await loadTemplate(args.config);

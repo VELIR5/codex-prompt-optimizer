@@ -4,6 +4,18 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../src/', import.meta.url));
+const PUBLIC_FILES = new Set(
+  [
+    'panel.html',
+    'panel.css',
+    'panel.mjs',
+    'messages.mjs',
+    'optimizer.mjs',
+    'pack.mjs',
+    'cases.mjs',
+    'host-adapter.mjs',
+  ].map((name) => resolve(ROOT, name)),
+);
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -47,11 +59,11 @@ export function startServer(port = Number(process.env.PORT ?? 4173)) {
       response.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const sample = /^\/packs\/(engineering|service)\.json$/.exec(request.url);
+    const sample = /^\/packs\/((?:engineering|service)(?:\.cases)?)\.json(?:\?.*)?$/.exec(request.url);
     const file = sample
       ? resolve(ROOT, '../packs', sample[1] + '.json')
       : resolveRequestPath(request.url);
-    if (!file) {
+    if (!file || (!sample && !PUBLIC_FILES.has(file))) {
       response.writeHead(404);
       response.end('Not found');
       return;

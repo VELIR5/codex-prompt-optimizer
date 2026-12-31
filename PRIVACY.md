@@ -7,7 +7,7 @@ Prompt Lens 在本地运行，不集成遥测、云端优化、账号、自动�
 | Surface | What it uses | What persists |
 | --- | --- | --- |
 | Windows | Foreground window identity and accessibility metadata to identify the supported composer. Reads focused plain text on action and compares it during undo availability. | Personal templates, local pack state including one rollback snapshot, language and operational logs. Draft and undo values live in memory. Field values become part of the draft, never part of the saved pack. |
-| Studio | Draft, template text and files explicitly opened in the page. Export serializes the template pack only. | Browser language and built-in selection when storage is available. Explicit downloads and copies go to your chosen folder or clipboard. |
+| Studio | Draft, template text and files explicitly opened in the page, including test cases. Reports display case IDs and pass/fail only. Export serializes the template pack only. | Browser language and built-in selection when storage is available. Explicit downloads and copies go to your chosen folder or clipboard. |
 | CLI | Explicit file paths, standard input and settings. | Files requested by the caller. Preview outputs the instructions. Protect shell history, redirection and deployment logs. |
 
 - Installed data lives in `%APPDATA%\PromptLens`. Portable data lives in `data` beside the launcher. Files are plain text. Your organization's backups or folder sync may replicate them. Diagnostics rotate near 256 KiB with one predecessor. The app does not deliberately record drafts in logs.
@@ -17,4 +17,4 @@ Prompt Lens 在本地运行，不集成遥测、云端优化、账号、自动�
 
 安装版的个人模板、团队包、上一份快照、选择和运行日志保存在 `%APPDATA%\PromptLens`。便携版使用程序旁的 `data`。这些是明文文件，可能被系统同步、备份。桌面端通过辅助功能识别前台输入框，操作时读取纯文本，恢复可用时比对当前内容。草稿和撤销信息暂存内存，不主动记录到日志，不接管剪贴板，不自动发送。Codex 自己对草稿的处理由宿主决定。
 
-离线编辑器仅尝试记住界面语言和内置模板选择。复制和导出需要主动操作。浏览器可能恢复会话，系统可能同步剪贴板。命令行预览会输出模板正文，请限制日志访问。GitHub 公开询价会公开账号、标题与所选类别。私下合作前另行明确资料交接、保存与清理规则。
+离线编辑器仅尝试记住界面语言和内置模板选择。验收报告只显示用例编号和通过情况，不保存用例数据。复制和导出需要主动操作。浏览器可能恢复会话，系统可能同步剪贴板。命令行预览会输出模板正文，请限制日志访问。GitHub 公开询价会公开账号、标题与所选类别。私下合作前另行明确资料交接、保存与清理规则。

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Preview with Shift+click before changing a Codex draft. Ignore unrelated inline editors and preserve edits made during review.
+- Show template differences, suggest a higher version, undo removals and keep edits protected until download confirmation.
+- Run sample and custom acceptance cases offline. Gate scripted deployments on the same checks and test filled fields.
+- Refresh approved file digests without evicting rollback history. Guard CLI outputs against draft and settings collisions.
+- Preserve sign-in and shortcut preferences across Windows upgrades and refuse downgrades.
+
 ## 0.4.0
 
 - Request up to six field values at use time without saving them in exported packs.
