@@ -25,9 +25,24 @@ function Run-Checked([string]$File,[string]$Options) {
 }
 Assert-NoAutostart
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$prior = Join-Path $env:RUNNER_TEMP 'Prompt-Lens-0.4.0-Setup-x64.exe'
+curl.exe -fsSL --max-time 120 --retry 2 'https://github.com/VELIR5/codex-prompt-optimizer/releases/download/v0.4.0/Prompt-Lens-Setup-x64.exe' -o $prior
+if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $prior).Hash -ne 'fd2134bdf4fccdef8241fe89e7eb4ad01ea6ab7abb032d9a9dd0ba43ac83fc98') {
+  throw 'Cannot verify the published upgrade baseline'
+}
+# Exercise the fresh installation separately from the real upgrade.
+Run-Checked $setup '/S'
+Assert-NoAutostart
+if ((Get-ItemPropertyValue $key DisplayVersion) -ne $version) { throw 'Fresh install failed' }
+Run-Checked "$root\Uninstall.exe" '/S'
+foreach ($path in $targets) {
+  if (Test-Path -LiteralPath $path) { throw "Fresh install cleanup left $path" }
+}
+Write-Host 'Fresh setup and removal passed'
 foreach ($pass in 1,2,3) {
-  Run-Checked $setup '/S'
-  if ((Get-ItemPropertyValue $key DisplayVersion) -ne $version) { throw 'Version registration mismatch' }
+  $expectedVersion = if ($pass -eq 1) { '0.4.0' } else { $version }
+  if ($pass -eq 1) { Run-Checked $prior '/S' } else { Run-Checked $setup '/S' }
+  if ((Get-ItemPropertyValue $key DisplayVersion) -ne $expectedVersion) { throw 'Version registration mismatch' }
   foreach ($file in @($menu,"$root\Uninstall.exe","$root\installed.marker","$root\Prompt-Lens-Studio.html")) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing file $file" }
   }
@@ -39,11 +54,19 @@ foreach ($pass in 1,2,3) {
     Run-Checked "$root\Prompt Lens.exe" '--verify'
     New-Item -ItemType Directory -Path $settings | Out-Null
     [IO.File]::WriteAllText("$settings\templates.json",'{"language":"en"}')
+    $pack = "$root\packs\engineering.json"
+    $digest = (Get-FileHash -LiteralPath $pack).Hash
+    & "$root\runtime\node.exe" "$root\scripts\team.mjs" apply $pack --dir $settings --sha256 $digest --activate triage | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not prepare the previous profile' }
+    $stateHash = (Get-FileHash -LiteralPath "$settings\team-state.json").Hash
     Remove-Item -LiteralPath $desktop
     if (!(Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
     $expected = '"' + $root + '\Prompt Lens.exe"'
     New-ItemProperty -Path $runKey -Name PromptLens -Value $expected -PropertyType String | Out-Null
   } elseif ($pass -eq 2) {
+    $status = & "$root\runtime\node.exe" "$root\scripts\team.mjs" status --dir $settings | ConvertFrom-Json
+    if ($LASTEXITCODE -or $status.active -ne 'team/triage' -or $status.language -ne 'en') { throw 'Upgrade lost the active team template' }
+    Write-Host "Verified upgrade from 0.4.0 to $version with team settings"
     if (Test-Path -LiteralPath $desktop) { throw 'Deleted shortcut reappeared' }
     if ((Get-ItemPropertyValue $runKey PromptLens) -ne $expected) { throw 'Sign-in preference lost' }
     $other = $shell.CreateShortcut($desktop)
@@ -60,6 +83,7 @@ foreach ($pass in 1,2,3) {
     Run-Checked "$root\Prompt Lens.exe" '--verify'
   }
   if ([IO.File]::ReadAllText("$settings\templates.json") -cne '{"language":"en"}') { throw 'User settings changed' }
+  if ((Get-FileHash -LiteralPath "$settings\team-state.json").Hash -ne $stateHash) { throw 'Team snapshot changed' }
   Write-Host "Setup pass $pass OK"
 }
 Run-Checked "$root\Uninstall.exe" '/S'
